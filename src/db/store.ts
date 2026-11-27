@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { eq } from "drizzle-orm";
 import { db } from "./index.ts";
 import {
   applications,
@@ -342,9 +343,118 @@ const DEFAULT_WEIGHTS = {
   certifications: 10,
 };
 
+function isTransientPgError(error: unknown): boolean {
+  const err = error as { code?: string; message?: string; cause?: { code?: string; message?: string } } | null;
+  const code = err?.code || err?.cause?.code || "";
+  const msg = `${err?.message || ""} ${err?.cause?.message || ""}`.toLowerCase();
+  if (["57P03", "57P01", "08001", "08006", "08003", "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EPIPE"].includes(code)) {
+    return true;
+  }
+  return (
+    msg.includes("starting up") ||
+    msg.includes("connection terminated") ||
+    msg.includes("timeout exceeded when trying to connect") ||
+    msg.includes("econnreset") ||
+    msg.includes("econnrefused") ||
+    msg.includes("etimedout")
+  );
+}
+
+async function withTransientRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (attempt < maxRetries && isTransientPgError(error)) {
+        attempt += 1;
+        await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+
+export async function findUserByEmail(
+  email: string
+): Promise<PgStoreSnapshot["users"][number] | null> {
+  const normalizedEmail = email.trim().toLowerCase();
+  const rows = await withTransientRetry(() =>
+    db.select().from(users).where(eq(users.email, normalizedEmail)).limit(1)
+  );
+  const u = rows[0];
+  if (!u) return null;
+  return {
+    id: u.id,
+    uid: u.uid ?? null,
+    email: u.email,
+    password: u.passwordHash,
+    fullName: u.fullName,
+    phone: u.phone,
+    role: (u.role as "candidate" | "hr_manager" | "recruiter" | "admin") || "candidate",
+    jobTitle: u.jobTitle ?? undefined,
+    department: u.department ?? undefined,
+    qualifications: u.qualifications ?? undefined,
+    experienceYears: u.experienceYears ?? null,
+    location: u.location ?? undefined,
+    linkedinUrl: u.linkedinUrl ?? undefined,
+    summary: u.summary ?? undefined,
+    createdAt: u.createdAt instanceof Date ? u.createdAt.toISOString() : String(u.createdAt),
+  };
+}
+
+export async function insertUserRecord(
+  user: PgStoreSnapshot["users"][number]
+): Promise<PgStoreSnapshot["users"][number]> {
+  const normalizedEmail = user.email.trim().toLowerCase();
+  const [inserted] = await withTransientRetry(() =>
+    db
+      .insert(users)
+      .values({
+        id: user.id,
+        uid: user.uid ?? null,
+        email: normalizedEmail,
+        passwordHash: hashPassword(user.password),
+        fullName: user.fullName,
+        phone: user.phone ?? "",
+        role: user.role,
+        jobTitle: user.jobTitle ?? null,
+        department: user.department ?? null,
+        qualifications: user.qualifications ?? null,
+        experienceYears: user.experienceYears ?? null,
+        location: user.location ?? null,
+        linkedinUrl: user.linkedinUrl ?? null,
+        summary: user.summary ?? null,
+        createdAt: user.createdAt ? new Date(user.createdAt) : new Date(),
+      })
+      .returning()
+  );
+  return {
+    id: inserted.id,
+    uid: inserted.uid ?? null,
+    email: inserted.email,
+    password: inserted.passwordHash,
+    fullName: inserted.fullName,
+    phone: inserted.phone,
+    role: (inserted.role as "candidate" | "hr_manager" | "recruiter" | "admin") || "candidate",
+    jobTitle: inserted.jobTitle ?? undefined,
+    department: inserted.department ?? undefined,
+    qualifications: inserted.qualifications ?? undefined,
+    experienceYears: inserted.experienceYears ?? null,
+    location: inserted.location ?? undefined,
+    linkedinUrl: inserted.linkedinUrl ?? undefined,
+    summary: inserted.summary ?? undefined,
+    createdAt:
+      inserted.createdAt instanceof Date
+        ? inserted.createdAt.toISOString()
+        : String(inserted.createdAt),
+  };
+}
+
 export async function loadStoreFromPostgres(): Promise<PgStoreSnapshot> {
   try {
-    const [
+    const {
       userRows,
       jobRows,
       reqRows,
@@ -366,29 +476,54 @@ export async function loadStoreFromPostgres(): Promise<PgStoreSnapshot> {
       notifRows,
       convRows,
       resetRows,
-    ] = await Promise.all([
-      db.select().from(users),
-      db.select().from(jobs),
-      db.select().from(requirementVersions),
-      db.select().from(applications),
-      db.select().from(resumes),
-      db.select().from(screeningTemplates),
-      db.select().from(screenings),
-      db.select().from(interviews),
-      db.select().from(interviewReminders),
-      db.select().from(interviewHistory),
-      db.select().from(interviewFeedback),
-      db.select().from(interviewSlots),
-      db.select().from(auditLogs),
-      db.select().from(candidateSkills),
-      db.select().from(hrNotes),
-      db.select().from(faqs),
-      db.select().from(supportRequests),
-      db.select().from(supportHistory),
-      db.select().from(notifications),
-      db.select().from(conversations),
-      db.select().from(resetTokens),
-    ]);
+    } = await withTransientRetry(() =>
+      db.transaction(async (tx) => {
+        const userRows = await tx.select().from(users);
+        const jobRows = await tx.select().from(jobs);
+        const reqRows = await tx.select().from(requirementVersions);
+        const appRows = await tx.select().from(applications);
+        const resumeRows = await tx.select().from(resumes);
+        const templateRows = await tx.select().from(screeningTemplates);
+        const screeningRows = await tx.select().from(screenings);
+        const interviewRows = await tx.select().from(interviews);
+        const reminderRows = await tx.select().from(interviewReminders);
+        const historyRows = await tx.select().from(interviewHistory);
+        const feedbackRows = await tx.select().from(interviewFeedback);
+        const slotRows = await tx.select().from(interviewSlots);
+        const auditRows = await tx.select().from(auditLogs);
+        const skillRows = await tx.select().from(candidateSkills);
+        const noteRows = await tx.select().from(hrNotes);
+        const faqRows = await tx.select().from(faqs);
+        const supportRows = await tx.select().from(supportRequests);
+        const supportHistRows = await tx.select().from(supportHistory);
+        const notifRows = await tx.select().from(notifications);
+        const convRows = await tx.select().from(conversations);
+        const resetRows = await tx.select().from(resetTokens);
+        return {
+          userRows,
+          jobRows,
+          reqRows,
+          appRows,
+          resumeRows,
+          templateRows,
+          screeningRows,
+          interviewRows,
+          reminderRows,
+          historyRows,
+          feedbackRows,
+          slotRows,
+          auditRows,
+          skillRows,
+          noteRows,
+          faqRows,
+          supportRows,
+          supportHistRows,
+          notifRows,
+          convRows,
+          resetRows,
+        };
+      })
+    );
 
     const skillsByCandidate: PgStoreSnapshot["skillsByCandidate"] = {};
     for (const u of userRows) {
@@ -695,7 +830,8 @@ export async function loadStoreFromPostgres(): Promise<PgStoreSnapshot> {
 
 export async function saveStoreToPostgres(store: PgStoreSnapshot): Promise<void> {
   try {
-    await db.transaction(async (tx) => {
+    await withTransientRetry(() =>
+      db.transaction(async (tx) => {
       // Clear child tables first (respecting foreign key order)
       await tx.delete(interviewFeedback);
       await tx.delete(interviewHistory);
@@ -1083,7 +1219,8 @@ export async function saveStoreToPostgres(store: PgStoreSnapshot): Promise<void>
       if (tokenEntries.length > 0) {
         await tx.insert(resetTokens).values(tokenEntries);
       }
-    });
+      })
+    );
   } catch (error) {
     console.error("PostgreSQL saveStoreToPostgres failed:", error);
     throw new Error("Database save failed. Please try again later.", { cause: error });

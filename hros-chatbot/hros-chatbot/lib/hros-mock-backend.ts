@@ -2,7 +2,9 @@
 
 import crypto from "crypto";
 import {
+  findUserByEmail,
   hashPassword,
+  insertUserRecord,
   loadStoreFromPostgres,
   saveStoreToPostgres,
   verifyPassword,
@@ -1075,9 +1077,8 @@ export async function handleMockAuthLogin(
   error?: string;
 }> {
   try {
-    const store = await loadPgStore();
     const normalizedEmail = email.trim().toLowerCase();
-    const user = store.users.find((u) => u.email.toLowerCase() === normalizedEmail);
+    const user = await findUserByEmail(normalizedEmail);
     if (!user || !verifyPassword(password, user.password)) {
       return { ok: false, error: "Email or password is incorrect." };
     }
@@ -1119,9 +1120,9 @@ export async function handleMockAuthRegister(body: {
   department?: string;
 }): Promise<{ status: number; data: Record<string, unknown> }> {
   try {
-    const store = await loadPgStore();
     const normalizedEmail = body.email.trim().toLowerCase();
-    if (store.users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
+    const existing = await findUserByEmail(normalizedEmail);
+    if (existing) {
       return { status: 409, data: { detail: "An account with this email already exists." } };
     }
     const normalizedRole: MockRole =
@@ -1142,25 +1143,25 @@ export async function handleMockAuthRegister(body: {
           : undefined,
       createdAt: new Date().toISOString(),
     };
-    store.users.push(newUser);
-    if (normalizedRole === "candidate") {
-      store.skillsByCandidate[newUser.id] = [];
-    }
-    await savePgStore(store);
+    const saved = await insertUserRecord(newUser);
     return {
       status: 201,
       data: {
         success: true,
         message: `${normalizedRole === "admin" ? "Admin / HR" : "Candidate"} account created successfully.`,
         user: {
-          id: newUser.id,
-          email: newUser.email,
-          full_name: newUser.fullName,
-          role: newUser.role,
+          id: saved.id,
+          email: saved.email,
+          full_name: saved.fullName,
+          role: saved.role,
         },
       },
     };
-  } catch (error) {
+  } catch (error: unknown) {
+    const err = error as { code?: string; cause?: { code?: string } } | null;
+    if (err?.code === "23505" || err?.cause?.code === "23505") {
+      return { status: 409, data: { detail: "An account with this email already exists." } };
+    }
     console.error("Registration database error:", error);
     return { status: 500, data: { detail: "Unable to create account right now. Please try again." } };
   }
