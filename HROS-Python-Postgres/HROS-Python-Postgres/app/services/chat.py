@@ -43,16 +43,20 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
         "how many applications did i get", "how many applications do i have",
     ],
     "greeting": ["hello", "hi", "hey", "good morning", "good afternoon", "good evening", "howdy"],
+    "application_status": [
+        "my application", "application status", "track application", "applications",
+        "did i apply", "applied", "where is my application", "review my application",
+        "did i selected", "did i get selected", "am i selected", "got selected",
+        "selected for any", "selected for", "selection status", "shortlisted",
+        "am i shortlisted", "did i get shortlisted", "hired", "got hired",
+        "job offer", "any offer", "rejected", "was i rejected", "selected",
+    ],
     "job_search": [
         "job opening", "vacancy", "vacancies", "published vacancy", "published vacancies", "available job", "published job", "job opportunities",
         "show me jobs", "show me available", "open positions", "hiring", "openings", "find jobs",
         "what jobs", "looking for work", "searching for",
         "recruitment updates", "latest recruitment", "latest vacancies",
         "recent vacancies", "latest job openings", "recent job openings", "latest jobs",
-    ],
-    "application_status": [
-        "my application", "application status", "track application", "applications",
-        "did i apply", "applied", "where is my application", "review my application",
     ],
     "recruitment_process": [
         "how do i apply", "how to apply", "recruitment process", "application process",
@@ -533,12 +537,28 @@ def _deterministic_reply(
                     {"cid": candidate_id},
                 ).mappings().all()
                 if rows:
+                    msg_lower = message.lower()
+                    selected_rows = [r for r in rows if r["status"] == "selected"]
+                    shortlisted_rows = [r for r in rows if r["status"] == "shortlisted"]
                     lines = [
                         f"- **{r['title']}** \u2014 {r['status'].replace('_', ' ').title()}"
                         for r in rows
                     ]
+                    header = "Your application records in HROS:"
+                    if any(k in msg_lower for k in ("selected", "hired", "offer")):
+                        if selected_rows:
+                            sel_titles = ", ".join(f"**{r['title']}**" for r in selected_rows)
+                            header = f"Congratulations! You have been **selected** for: {sel_titles}.\n\nAll your application statuses:"
+                        else:
+                            header = "You have **not been selected** for any vacancy yet. Here is the current status of your applications:"
+                    elif "shortlist" in msg_lower:
+                        if shortlisted_rows:
+                            sh_titles = ", ".join(f"**{r['title']}**" for r in shortlisted_rows)
+                            header = f"You have been **shortlisted** for: {sh_titles}.\n\nAll your application statuses:"
+                        else:
+                            header = "You have not been shortlisted for a vacancy yet. Here is the current status of your applications:"
                     return (
-                        "Your application records in HROS:\n\n"
+                        f"{header}\n\n"
                         + "\n".join(lines)
                         + "\n\nView full details under **My Applications**."
                     )

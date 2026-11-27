@@ -4,12 +4,14 @@ import { Suspense, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import ProfileMenu from "@/components/profile-menu";
+import NotificationBell from "@/components/notification-bell";
 import {
   Activity,
   BriefcaseBusiness,
   CalendarDays,
   ClipboardList,
   FileSearch,
+  HelpCircle,
   LayoutDashboard,
   LifeBuoy,
   Menu,
@@ -38,7 +40,8 @@ const candidateNav: NavItem[] = [
   { label: "My Applications", href: "/candidate?view=applications", icon: ClipboardList },
   { label: "Interviews", href: "/candidate?view=interviews", icon: CalendarDays },
   { label: "Screening Assessments", href: "/candidate?view=screenings", icon: FileSearch },
-  { label: "Recruitment FAQs", href: "/candidate?view=faqs", icon: LifeBuoy },
+  { label: "HR Support", href: "/candidate?view=support", icon: LifeBuoy },
+  { label: "Recruitment FAQs", href: "/candidate?view=faqs", icon: HelpCircle },
   { label: "My Profile", href: "/candidate?view=profile", icon: UserRound },
 ];
 
@@ -176,6 +179,7 @@ function DashboardLayoutContent({
 
           <div className="flex items-center gap-3">
             {headerAction}
+            <NotificationBell role={role} />
             <ProfileMenu name={name} email={email} role={role} />
           </div>
         </header>

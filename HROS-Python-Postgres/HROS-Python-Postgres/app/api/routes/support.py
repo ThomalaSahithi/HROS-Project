@@ -8,7 +8,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
-from app.core.security import Principal, require_hr
+from app.core.security import Principal, get_principal, require_hr
+from app.services.notifications import create_notification, notify_hospital_hr
 from app.services.support_escalation import classify_support
 
 router = APIRouter()
@@ -33,25 +34,52 @@ def _request_or_404(db: Session, request_id: UUID, principal: Principal):
     return row
 
 
+def _resolve_support_hospital_id(db: Session, principal: Principal):
+    if principal.hospital_id:
+        return principal.hospital_id
+    applied_hid = db.execute(text("""
+        SELECT j.hospital_id
+        FROM applications a
+        JOIN candidates c ON c.id = a.candidate_id
+        JOIN jobs j ON j.id = a.job_id
+        WHERE c.user_id = :uid
+        ORDER BY a.applied_at DESC
+        LIMIT 1
+    """), {"uid": principal.user_id}).scalar()
+    if applied_hid:
+        return applied_hid
+    return db.execute(text("SELECT id FROM hospitals ORDER BY created_at ASC LIMIT 1")).scalar()
+
+
 @router.get("/support")
 def list_support_requests(
-    db: Session = Depends(get_db), principal: Principal = Depends(require_hr)
+    db: Session = Depends(get_db), principal: Principal = Depends(get_principal)
 ):
-    rows = db.execute(text("""
-        SELECT id, category, subject, description, priority, status,
-               requester_role, requester_id, assigned_to, resolution_note,
-               created_at, updated_at, resolved_at
-        FROM hros_support_requests
-        WHERE hospital_id = :hid
-        ORDER BY created_at DESC LIMIT 100
-    """), {"hid": principal.hospital_id}).mappings().all()
+    if principal.is_hr:
+        rows = db.execute(text("""
+            SELECT id, category, subject, description, priority, status,
+                   requester_role, requester_id, assigned_to, resolution_note,
+                   created_at, updated_at, resolved_at
+            FROM hros_support_requests
+            WHERE hospital_id = :hid
+            ORDER BY created_at DESC LIMIT 100
+        """), {"hid": principal.hospital_id}).mappings().all()
+    else:
+        rows = db.execute(text("""
+            SELECT id, category, subject, description, priority, status,
+                   requester_role, requester_id, assigned_to, resolution_note,
+                   created_at, updated_at, resolved_at
+            FROM hros_support_requests
+            WHERE requester_id = :uid
+            ORDER BY created_at DESC LIMIT 100
+        """), {"uid": principal.user_id}).mappings().all()
     data = [dict(r) for r in rows]
     return {"success": True, "total": len(data), "supportRequests": data}
 
 
 @router.post("/support", status_code=201)
 def create_support_request(
-    payload: dict, db: Session = Depends(get_db), principal: Principal = Depends(require_hr)
+    payload: dict, db: Session = Depends(get_db), principal: Principal = Depends(get_principal)
 ):
     category = str(payload.get("category", "other")).strip()
     subject = str(payload.get("subject", "")).strip()
@@ -66,6 +94,10 @@ def create_support_request(
     if priority not in PRIORITIES:
         raise HTTPException(422, "Invalid support priority")
 
+    hospital_id = _resolve_support_hospital_id(db, principal)
+    if not hospital_id:
+        raise HTTPException(400, "No hospital found to route this support request")
+
     request_id = uuid4()
     try:
         db.execute(text("""
@@ -75,7 +107,7 @@ def create_support_request(
             VALUES (:id, :hid, :uid, :role, :category, :subject,
                     :description, :priority, 'open')
         """), {
-            "id": request_id, "hid": principal.hospital_id,
+            "id": request_id, "hid": hospital_id,
             "uid": principal.user_id, "role": principal.role,
             "category": category, "subject": subject,
             "description": description, "priority": priority,
@@ -92,11 +124,20 @@ def create_support_request(
               AND up.is_active = true
             ON CONFLICT (recipient_id, support_request_id, notification_type) DO NOTHING
         """), {
-            "hid": principal.hospital_id, "rid": request_id,
+            "hid": hospital_id, "rid": request_id,
             "uid": principal.user_id,
             "title": f"New support request: {subject[:100]}",
             "message": description[:500],
         })
+        notify_hospital_hr(
+            db,
+            hospital_id,
+            "support_request",
+            f"New support request: {subject[:100]}",
+            description[:280],
+            entity_type="support",
+            entity_id=request_id,
+        )
         db.commit()
     except Exception:
         db.rollback()
@@ -184,6 +225,17 @@ def update_support_request(
             "old_assignee": old_assignee, "new_assignee": assignee,
             "note_changed": note_changed,
         })
+        if row["requester_id"] and str(row["requester_id"]) != str(principal.user_id):
+            create_notification(
+                db,
+                row["requester_id"],
+                "support_update",
+                f"HR updated your support request: {row['subject'][:80]}",
+                f"Status: {status.replace('_', ' ').title()}"
+                + (f" — {note[:180]}" if note else ""),
+                entity_type="support",
+                entity_id=request_id,
+            )
         db.commit()
     except Exception:
         db.rollback()

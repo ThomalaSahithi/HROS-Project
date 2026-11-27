@@ -7,6 +7,7 @@ from app.core.db import get_db
 from app.core.security import get_principal, require_hr, Principal
 from app.api.deps import assert_application_access
 from app.schemas.recruitment import ApplicationStatusUpdate
+from app.services.notifications import notify_application_update, notify_hospital_hr
 
 router = APIRouter()
 
@@ -286,6 +287,15 @@ def update_application_status(
         "reason": payload.reason or "",
     })
 
+    cand_user_id = db.execute(text("""
+        SELECT c.user_id
+        FROM applications a
+        JOIN candidates c ON c.id = a.candidate_id
+        WHERE a.id = :aid
+    """), {"aid": application_id}).scalar()
+    if cand_user_id:
+        notify_application_update(db, cand_user_id, application_id, payload.status)
+
     db.commit()
     return dict(row)
 
@@ -325,7 +335,7 @@ def create_application(
 
     job = db.execute(
         text("""
-            SELECT id
+            SELECT id, title, hospital_id
             FROM jobs
             WHERE id = :job_id AND status = 'published'
         """),
@@ -394,6 +404,16 @@ def create_application(
     if not application:
         db.rollback()
         raise HTTPException(status_code=409, detail="You have already applied for this vacancy.")
+
+    notify_hospital_hr(
+        db,
+        job["hospital_id"],
+        "new_application",
+        f"New application: {candidate['full_name']} for {job['title']}",
+        f"{candidate['full_name']} applied for {job['title']}. Review their profile and resume in Applications.",
+        entity_type="application",
+        entity_id=application["id"],
+    )
 
     db.commit()
 

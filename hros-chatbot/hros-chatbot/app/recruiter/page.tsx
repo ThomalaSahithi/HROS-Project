@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 
 import DashboardLayout from "@/components/dashboard-layout";
-import SupportNotifications from "./support-notifications";
 import { hrosFetch } from "@/lib/hros-api";
 
 type JobSummary = {
@@ -230,7 +229,6 @@ export default async function RecruiterDashboard() {
       role="hr"
       name={profile.fullName || "HR Manager"}
       email={profile.email || ""}
-      headerAction={<SupportNotifications />}
     >
       <div className="space-y-8">
         <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-slate-950 via-blue-950 to-indigo-900 p-7 text-white shadow-xl sm:p-9">

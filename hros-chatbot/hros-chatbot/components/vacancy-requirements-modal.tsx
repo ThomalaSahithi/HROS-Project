@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { X, Sparkles, CheckCircle2, Layers } from "lucide-react";
 
 type Weights = {
@@ -92,10 +93,22 @@ export default function VacancyRequirementsModal({ vacancyId, vacancyTitle }: Pr
   }, [vacancyId, populateFromVersion]);
 
   useEffect(() => {
-    if (open) {
-      void loadRequirements();
-    }
-  }, [open, loadRequirements]);
+    if (!open) return;
+    void loadRequirements();
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, loadRequirements, busy]);
 
   async function suggestFromJd() {
     setBusy(true);
@@ -207,41 +220,43 @@ export default function VacancyRequirementsModal({ vacancyId, vacancyTitle }: Pr
         Criteria &amp; Versioning
       </button>
 
-      {open && (
-        <div
-          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-3 sm:p-6"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !busy) setOpen(false);
-          }}
-        >
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="req-modal-title"
-            className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl sm:p-7"
+      {open && typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-[2px] sm:p-6"
+            role="presentation"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget && !busy) setOpen(false);
+            }}
           >
-            <header className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-indigo-700">
-                  Vacancy Requirement Governance
-                </p>
-                <h2 id="req-modal-title" className="mt-1 text-xl font-bold text-slate-900">
-                  {vacancyTitle}
-                </h2>
-                <p className="mt-1 text-sm text-slate-600">
-                  Configure mandatory skills, preferred skills, experience, qualifications, certifications, and scoring weights. Explicit HR approval is required before matching.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                disabled={busy}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200"
-              >
-                <X size={16} aria-hidden="true" /> Close
-              </button>
-            </header>
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="req-modal-title"
+              className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl"
+            >
+              <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 bg-white px-5 py-4 sm:px-7 sm:py-5">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold uppercase tracking-wider text-indigo-700">
+                    Vacancy Requirement Governance
+                  </p>
+                  <h2 id="req-modal-title" className="mt-1 text-xl font-bold text-slate-900">
+                    {vacancyTitle}
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-600">
+                    Configure mandatory skills, preferred skills, experience, qualifications, certifications, and scoring weights. Explicit HR approval is required before matching.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  disabled={busy}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200"
+                >
+                  <X size={16} aria-hidden="true" /> Close
+                </button>
+              </header>
+              <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-7">
 
             {error && (
               <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
@@ -460,9 +475,11 @@ export default function VacancyRequirementsModal({ vacancyId, vacancyTitle }: Pr
                 </div>
               </div>
             )}
-          </section>
-        </div>
-      )}
+              </div>
+            </section>
+          </div>,
+          document.body
+        )}
     </>
   );
 }

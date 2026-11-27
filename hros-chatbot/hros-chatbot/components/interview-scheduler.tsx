@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { X, ChevronLeft, ChevronRight, CalendarPlus, ClipboardCheck } from "lucide-react";
 
@@ -611,16 +612,17 @@ export function InterviewScheduler({
         Schedule / Manage Interview
       </button>
 
-      {open && (
-        <div
-          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-3 sm:p-6"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !loading && !savingFeedback) {
-              setOpen(false);
-            }
-          }}
-        >
+      {open && typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-[2px] sm:p-6"
+            role="presentation"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget && !loading && !savingFeedback) {
+                setOpen(false);
+              }
+            }}
+          >
           <section
             role="dialog"
             aria-modal="true"
@@ -1479,7 +1481,8 @@ export function InterviewScheduler({
               </div>
             </form>
           </section>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

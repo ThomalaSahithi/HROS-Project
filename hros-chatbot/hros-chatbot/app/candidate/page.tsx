@@ -3,6 +3,7 @@ import CandidateResumeUpload from "@/components/candidate-resume-upload";
 import CandidateScreening from "@/components/candidate-screening";
 import CandidateProfile from "@/components/candidate-profile";
 import CandidateSlotPicker from "@/components/candidate-slot-picker";
+import CandidateSupportPanel from "@/components/candidate-support-panel";
 import DashboardLayout from "@/components/dashboard-layout";
 import { redirect } from "next/navigation";
 import { hrosFetch } from "@/lib/hros-api";
@@ -115,7 +116,7 @@ export default async function CandidateDashboard({
   const params = await searchParams;
   const searchQuery = (params.q ?? "").trim().toLowerCase();
   const requestedView = params.view ?? "dashboard";
-  const activeView = ["dashboard", "jobs", "applications", "interviews", "screenings", "faqs", "profile"].includes(requestedView)
+  const activeView = ["dashboard", "jobs", "applications", "interviews", "screenings", "support", "faqs", "profile"].includes(requestedView)
     ? requestedView
     : "dashboard";
   // 1. Load the authenticated user profile from FastAPI.
@@ -881,6 +882,12 @@ export default async function CandidateDashboard({
           )}
 
         </section>
+        )}
+
+        {activeView === "support" && (
+          <section id="support">
+            <CandidateSupportPanel />
+          </section>
         )}
 
         {activeView === "profile" && (

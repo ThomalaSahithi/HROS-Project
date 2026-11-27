@@ -18,8 +18,15 @@ NOTIFICATION_TYPES = {
     "interview_scheduled",
     "interview_reminder",
     "interview_cancelled",
+    "interview_rescheduled",
+    "slot_proposed",
+    "slot_booked",
     "application_update",
+    "new_application",
     "screening_invite",
+    "screening_submitted",
+    "support_request",
+    "support_update",
     "offer_received",
     "hr_decision",
     "resume_parsed",
@@ -37,6 +44,8 @@ def create_notification(
     entity_id: Any = None,
 ) -> str | None:
     """Insert a notification record. Returns notification id or None on failure."""
+    if not user_id:
+        return None
     if notification_type not in NOTIFICATION_TYPES:
         notification_type = "general"
     try:
@@ -64,6 +73,42 @@ def create_notification(
         return None
 
 
+def notify_hospital_hr(
+    db: Session,
+    hospital_id: Any,
+    notification_type: str,
+    title: str,
+    body: str | None = None,
+    entity_type: str | None = None,
+    entity_id: Any = None,
+    exclude_user_id: Any = None,
+) -> int:
+    """Broadcast an in-app notification to all active HR users in a hospital."""
+    if not hospital_id:
+        return 0
+    try:
+        rows = db.execute(
+            text("""
+                SELECT user_id
+                FROM user_profiles
+                WHERE hospital_id = :hid
+                  AND role IN ('recruiter', 'hr_manager', 'admin')
+                  AND is_active = true
+            """),
+            {"hid": hospital_id},
+        ).scalars().all()
+        sent = 0
+        for uid in rows:
+            if exclude_user_id and str(uid) == str(exclude_user_id):
+                continue
+            if create_notification(db, uid, notification_type, title, body, entity_type, entity_id):
+                sent += 1
+        return sent
+    except Exception as exc:
+        logger.warning("notify_hospital_hr failed (non-fatal): %s", exc)
+        return 0
+
+
 def get_unread_count(db: Session, user_id: Any) -> int:
     """Return count of unread notifications for user."""
     try:
@@ -76,12 +121,23 @@ def get_unread_count(db: Session, user_id: Any) -> int:
         return 0
 
 
-def notify_interview_scheduled(db: Session, candidate_user_id: Any, interview_id: Any, job_title: str) -> None:
+def notify_interview_scheduled(
+    db: Session,
+    candidate_user_id: Any,
+    interview_id: Any,
+    job_title: str,
+    when_text: str | None = None,
+    mode: str | None = None,
+) -> None:
+    detail = "Your interview has been scheduled. Check the Interviews section for full details."
+    if when_text:
+        mode_part = f" ({mode})" if mode else ""
+        detail = f"Scheduled for {when_text}{mode_part}. Open Interviews in your portal for link/location details."
     create_notification(
         db, candidate_user_id,
         "interview_scheduled",
         f"Interview scheduled for {job_title}",
-        "Your interview has been scheduled. Check the interviews section for details.",
+        detail,
         entity_type="interview", entity_id=interview_id,
     )
 

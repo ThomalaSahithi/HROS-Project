@@ -1017,11 +1017,25 @@ function buildChatReply(store: MockStore, user: MockUser, message: string): { re
   // Candidate responses
   const myApps = store.applications.filter((a) => a.candidate_id === user.id);
 
-  if (lower.includes("track") || lower.includes("status") || lower.includes("my application")) {
+  if (
+    lower.includes("selected") ||
+    lower.includes("shortlisted") ||
+    lower.includes("hired") ||
+    lower.includes("offer") ||
+    lower.includes("rejected") ||
+    lower.includes("how many application") ||
+    lower.includes("track") ||
+    lower.includes("status") ||
+    lower.includes("my application") ||
+    lower.includes("did i apply")
+  ) {
     if (myApps.length === 0) {
       return {
         intent: "application_tracking",
-        reply: "You have not submitted any applications yet. Open **Browse Jobs** in your Candidate Workspace to explore current hospital openings.",
+        reply:
+          lower.includes("selected") || lower.includes("shortlisted")
+            ? "You have not been selected for any vacancy yet because you have no submitted applications. Open **Browse Jobs** in your Candidate Workspace to apply."
+            : "You have not submitted any applications yet. Open **Browse Jobs** in your Candidate Workspace to explore current hospital openings.",
         suggestions: ["Recommend published hospital jobs", "What qualifications are required?"],
       };
     }
@@ -1029,10 +1043,55 @@ function buildChatReply(store: MockStore, user: MockUser, message: string): { re
       const job = store.jobs.find((j) => j.id === a.job_id);
       return `- **${job?.title ?? "Vacancy"}** (${job?.department ?? "Hospital"}) — Status: **${a.status.replace(/_/g, " ")}**`;
     });
+    const selectedApps = myApps.filter((a) => a.status === "selected");
+    const shortlistedApps = myApps.filter((a) => a.status === "shortlisted");
+    let heading = `**Your Applications (${myApps.length})**`;
+    if (lower.includes("selected") || lower.includes("hired") || lower.includes("offer")) {
+      if (selectedApps.length > 0) {
+        const names = selectedApps
+          .map((a) => `**${store.jobs.find((j) => j.id === a.job_id)?.title ?? "Vacancy"}**`)
+          .join(", ");
+        heading = `Congratulations! You have been **selected** for: ${names}.\n\n**All Your Applications (${myApps.length})**`;
+      } else {
+        heading = `You have **not been selected** for any vacancy yet. Here is the current status of your applications:`;
+      }
+    } else if (lower.includes("shortlist")) {
+      if (shortlistedApps.length > 0) {
+        const names = shortlistedApps
+          .map((a) => `**${store.jobs.find((j) => j.id === a.job_id)?.title ?? "Vacancy"}**`)
+          .join(", ");
+        heading = `You have been **shortlisted** for: ${names}.\n\n**All Your Applications (${myApps.length})**`;
+      } else {
+        heading = `You have not been shortlisted for a vacancy yet. Here is the current status of your applications:`;
+      }
+    }
     return {
       intent: "application_tracking",
-      reply: `**Your Applications (${myApps.length})**\n\n${lines.join("\n")}`,
-      suggestions: ["Help me prepare for a hospital recruitment interview", "Recommend published hospital jobs"],
+      reply: `${heading}\n\n${lines.join("\n")}`,
+      suggestions: ["Do I have any interviews scheduled?", "Recommend published hospital jobs"],
+    };
+  }
+
+  if (lower.includes("interview") && !lower.includes("prepare") && !lower.includes("prep")) {
+    const myAppIds = new Set(myApps.map((a) => a.id));
+    const myInterviews = store.interviews.filter((iv) => myAppIds.has(iv.application_id));
+    if (myInterviews.length > 0) {
+      const ivLines = myInterviews.map((iv) => {
+        const app = myApps.find((a) => a.id === iv.application_id);
+        const job = store.jobs.find((j) => j.id === app?.job_id);
+        const dt = new Date(iv.scheduled_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+        return `- **${job?.title ?? "Vacancy"}** — ${dt} (${iv.interview_mode}, ${iv.interview_status})`;
+      });
+      return {
+        intent: "interview_info",
+        reply: `**Your Interview Schedule (${myInterviews.length})**\n\n${ivLines.join("\n")}\n\nFull details are in the **Interviews** section.`,
+        suggestions: ["Help me prepare for a hospital recruitment interview", "Track my applications"],
+      };
+    }
+    return {
+      intent: "interview_info",
+      reply: "You do not have any scheduled interviews yet. Check the **Interviews** section for proposed slots or updates.",
+      suggestions: ["Track my applications", "Help me prepare for a hospital recruitment interview"],
     };
   }
 
@@ -1063,6 +1122,71 @@ function buildChatReply(store: MockStore, user: MockUser, message: string): { re
       : "There are currently no published vacancies.",
     suggestions: ["Track my applications", "Help me prepare for a hospital recruitment interview"],
   };
+}
+
+function pushAppNotification(
+  store: MockStore,
+  target: "hr" | { candidateUserId: string },
+  kind: string,
+  title: string,
+  message: string,
+  entityId: string
+) {
+  const encodedType =
+    target === "hr" ? `hr:${kind}` : `candidate:${target.candidateUserId}:${kind}`;
+  store.notifications.unshift({
+    id: crypto.randomUUID(),
+    support_request_id: entityId,
+    notification_type: encodedType,
+    title,
+    message,
+    is_read: false,
+    created_at: new Date().toISOString(),
+  });
+}
+
+function filterUserNotifications(store: MockStore, user: MockUser) {
+  const hr = isHrRole(user.role);
+  return store.notifications
+    .filter((n) => {
+      const t = n.notification_type || "";
+      if (t.startsWith("candidate:")) {
+        const parts = t.split(":");
+        return !hr && parts[1] === user.id;
+      }
+      if (t.startsWith("hr:")) {
+        return hr;
+      }
+      return hr;
+    })
+    .map((n) => {
+      const t = n.notification_type || "general";
+      let cleanType = t;
+      if (t.startsWith("candidate:")) {
+        cleanType = t.split(":").slice(2).join(":") || "general";
+      } else if (t.startsWith("hr:")) {
+        cleanType = t.slice(3) || "general";
+      }
+      const entityType = cleanType.includes("interview") || cleanType.includes("slot")
+        ? "interview"
+        : cleanType.includes("screening")
+          ? "screening"
+          : cleanType.includes("support")
+            ? "support"
+            : "application";
+      return {
+        id: n.id,
+        support_request_id: n.support_request_id,
+        entity_id: n.support_request_id,
+        entity_type: entityType,
+        notification_type: cleanType,
+        title: n.title,
+        body: n.message,
+        message: n.message,
+        is_read: n.is_read,
+        created_at: n.created_at,
+      };
+    });
 }
 
 export async function handleMockAuthLogin(
@@ -1771,6 +1895,14 @@ async function dispatchMockApiRequest(
         computeDeterministicMatch(store, newApp, approvedReq);
       }
       store.applications.unshift(newApp);
+      pushAppNotification(
+        store,
+        "hr",
+        "new_application",
+        `New application: ${user.fullName} for ${job.title}`,
+        `${user.fullName} applied for ${job.title}. Review their profile and resume in Applications.`,
+        newApp.id
+      );
       return json(
         {
           success: true,
@@ -2778,6 +2910,28 @@ async function dispatchMockApiRequest(
       };
       store.interviews.unshift(interview);
       const reminders = syncInterviewReminders(store, interview);
+      const ivApp = store.applications.find((a) => a.id === interview.application_id);
+      const ivJob = store.jobs.find((j) => j.id === ivApp?.job_id);
+      const ivCand = store.users.find((u) => u.id === ivApp?.candidate_id);
+      const ivWhen = new Date(interview.scheduled_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+      if (ivApp?.candidate_id) {
+        pushAppNotification(
+          store,
+          { candidateUserId: ivApp.candidate_id },
+          "interview_scheduled",
+          `Interview scheduled for ${ivJob?.title ?? "your application"}`,
+          `${interview.interview_round} on ${ivWhen} (${interview.interview_mode}). Check Interviews for details.`,
+          interview.id
+        );
+      }
+      pushAppNotification(
+        store,
+        "hr",
+        "interview_scheduled",
+        `Interview scheduled: ${ivCand?.fullName ?? "Candidate"} (${ivJob?.title ?? "Vacancy"})`,
+        `${interview.interview_round} on ${ivWhen} (${interview.interview_mode}).`,
+        interview.id
+      );
       store.interviewHistory.unshift({
         id: crypto.randomUUID(),
         interview_id: interview.id,
@@ -2987,6 +3141,18 @@ async function dispatchMockApiRequest(
         after_state: { slot_count: created.length },
         created_at: nowIso,
       });
+      const propApp = store.applications.find((a) => a.id === applicationId);
+      const propJob = store.jobs.find((j) => j.id === propApp?.job_id);
+      if (propApp?.candidate_id) {
+        pushAppNotification(
+          store,
+          { candidateUserId: propApp.candidate_id },
+          "slot_proposed",
+          `Interview slots proposed for ${propJob?.title ?? "your application"}`,
+          `HR proposed ${created.length} interview slot(s). Open Interviews to choose your preferred time.`,
+          applicationId
+        );
+      }
       return json({ success: true, slots: created }, 201);
     }
   }
@@ -3036,6 +3202,25 @@ async function dispatchMockApiRequest(
       }
     }
     const reminders = syncInterviewReminders(store, interview);
+    const bookedJob = store.jobs.find((j) => j.id === app.job_id);
+    const bookedCand = store.users.find((u) => u.id === app.candidate_id);
+    const bookedWhen = new Date(interview.scheduled_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+    pushAppNotification(
+      store,
+      { candidateUserId: app.candidate_id },
+      "interview_scheduled",
+      `Interview confirmed for ${bookedJob?.title ?? "your application"}`,
+      `${interview.interview_round} confirmed for ${bookedWhen} (${interview.interview_mode}).`,
+      interview.id
+    );
+    pushAppNotification(
+      store,
+      "hr",
+      "slot_booked",
+      `Interview confirmed: ${bookedCand?.fullName ?? "Candidate"} (${bookedJob?.title ?? "Vacancy"})`,
+      `${interview.interview_round} confirmed for ${bookedWhen} (${interview.interview_mode}).`,
+      interview.id
+    );
     store.interviewHistory.unshift({
       id: crypto.randomUUID(),
       interview_id: interview.id,
@@ -3119,6 +3304,33 @@ async function dispatchMockApiRequest(
     }
   }
 
+  // 9b. Unified /notifications for both Candidates and HR
+  if (pathname === "/notifications" && method === "GET") {
+    const items = filterUserNotifications(store, user);
+    const unreadCount = items.filter((n) => !n.is_read).length;
+    return json({ success: true, notifications: items, unreadCount });
+  }
+  if (pathname === "/notifications/unread-count" && method === "GET") {
+    const items = filterUserNotifications(store, user);
+    return json({ count: items.filter((n) => !n.is_read).length });
+  }
+  if (pathname === "/notifications/read-all" && method === "POST") {
+    const allowedIds = new Set(filterUserNotifications(store, user).map((n) => n.id));
+    for (const n of store.notifications) {
+      if (allowedIds.has(n.id)) n.is_read = true;
+    }
+    return json({ success: true, marked_read: true });
+  }
+  const notifReadMatch = pathname.match(/^\/notifications\/([^/]+)\/read$/);
+  if (notifReadMatch && method === "PATCH") {
+    const allowedIds = new Set(filterUserNotifications(store, user).map((n) => n.id));
+    if (allowedIds.has(notifReadMatch[1])) {
+      const target = store.notifications.find((n) => n.id === notifReadMatch[1]);
+      if (target) target.is_read = true;
+    }
+    return json({ success: true, marked_read: true });
+  }
+
   // 10. /support
   if (pathname === "/support/team" && method === "GET") {
     const team = store.users
@@ -3129,13 +3341,17 @@ async function dispatchMockApiRequest(
 
   if (pathname === "/support/notifications") {
     if (method === "GET") {
-      const unreadCount = store.notifications.filter((n) => !n.is_read).length;
-      return json({ success: true, notifications: store.notifications, unreadCount });
+      const items = filterUserNotifications(store, user);
+      const unreadCount = items.filter((n) => !n.is_read).length;
+      return json({ success: true, notifications: items, unreadCount });
     }
     if (method === "PATCH") {
-      if (body.markAll) {
-        for (const n of store.notifications) n.is_read = true;
-      } else if (typeof body.notificationId === "string") {
+      const allowedIds = new Set(filterUserNotifications(store, user).map((n) => n.id));
+      if (body.markAll || body.markAllRead) {
+        for (const n of store.notifications) {
+          if (allowedIds.has(n.id)) n.is_read = true;
+        }
+      } else if (typeof body.notificationId === "string" && allowedIds.has(body.notificationId)) {
         const n = store.notifications.find((item) => item.id === body.notificationId);
         if (n) n.is_read = true;
       }
@@ -3153,16 +3369,29 @@ async function dispatchMockApiRequest(
 
   if (pathname === "/support") {
     if (method === "GET") {
-      return json({ success: true, supportRequests: store.supportRequests });
+      const list = isHrRole(user.role)
+        ? store.supportRequests
+        : store.supportRequests.filter((r) => r.requester_id === user.id);
+      return json({ success: true, total: list.length, supportRequests: list });
     }
     if (method === "POST") {
+      const subject = String(body.subject ?? "").trim();
+      const description = String(body.description ?? "").trim();
+      if (subject.length < 5 || subject.length > 150) {
+        return json({ detail: "Subject must contain 5 to 150 characters." }, 422);
+      }
+      if (description.length < 10 || description.length > 5000) {
+        return json({ detail: "Description must contain 10 to 5,000 characters." }, 422);
+      }
       const nowIso = new Date().toISOString();
       const req: MockSupportRequest = {
         id: crypto.randomUUID(),
         category: String(body.category ?? "other"),
-        subject: String(body.subject ?? ""),
-        description: String(body.description ?? ""),
-        priority: "normal",
+        subject,
+        description,
+        priority: (["low", "normal", "high", "urgent"].includes(String(body.priority))
+          ? String(body.priority)
+          : "normal") as MockSupportRequest["priority"],
         status: "open",
         requester_role: user.role,
         requester_id: user.id,
@@ -3174,9 +3403,18 @@ async function dispatchMockApiRequest(
       };
       store.supportRequests.unshift(req);
       store.supportHistory[req.id] = [];
-      return json({ success: true, supportRequest: req }, 201);
+      pushAppNotification(
+        store,
+        "hr",
+        "support_request",
+        `New support request: ${subject.slice(0, 100)}`,
+        `${user.fullName} (${user.role}): ${description.slice(0, 220)}`,
+        req.id
+      );
+      return json({ success: true, support_request_id: req.id, supportRequest: req }, 201);
     }
     if (method === "PATCH") {
+      if (!isHrRole(user.role)) return json({ detail: "HR role required." }, 403);
       const id = String(body.requestId ?? body.id ?? "");
       const req = store.supportRequests.find((r) => r.id === id);
       if (!req) return json({ detail: "Support request not found." }, 404);
@@ -3220,6 +3458,16 @@ async function dispatchMockApiRequest(
         changed_at: req.updated_at,
       };
       store.supportHistory[req.id] = [entry, ...(store.supportHistory[req.id] ?? [])];
+      if (req.requester_id && req.requester_id !== user.id) {
+        pushAppNotification(
+          store,
+          { candidateUserId: req.requester_id },
+          "support_update",
+          `HR updated your support request: ${req.subject.slice(0, 80)}`,
+          `Status: ${req.status.replace(/_/g, " ")}${req.resolution_note ? ` — ${req.resolution_note.slice(0, 180)}` : ""}`,
+          req.id
+        );
+      }
       return json({ success: true, supportRequest: req });
     }
   }

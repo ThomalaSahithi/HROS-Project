@@ -9,6 +9,7 @@ from app.core.db import get_db
 from app.core.security import get_principal, require_hr, Principal
 from app.api.deps import assert_application_access
 from app.schemas.recruitment import InterviewFeedbackCreate, InterviewUpdate, InterviewSlotPropose
+from app.services.notifications import create_notification, notify_hospital_hr, notify_interview_scheduled
 from app.services.queue import enqueue
 
 router = APIRouter()
@@ -233,6 +234,23 @@ def propose_interview_slots(
             "aid": payload.application_id,
             "after": json.dumps({"slot_count": len(created)}),
         })
+        app_info = db.execute(text("""
+            SELECT c.user_id AS candidate_user_id, j.title AS job_title
+            FROM applications a
+            JOIN candidates c ON c.id = a.candidate_id
+            JOIN jobs j ON j.id = a.job_id
+            WHERE a.id = :aid
+        """), {"aid": payload.application_id}).mappings().first()
+        if app_info and app_info["candidate_user_id"]:
+            create_notification(
+                db,
+                app_info["candidate_user_id"],
+                "slot_proposed",
+                f"Interview slots proposed for {app_info['job_title']}",
+                f"HR proposed {len(created)} interview slot(s). Open Interviews to choose your preferred time.",
+                entity_type="interview",
+                entity_id=payload.application_id,
+            )
         db.commit()
     except Exception:
         db.rollback()
@@ -372,6 +390,33 @@ def book_proposed_slot(
             "iid": interview_id,
             "after": json.dumps({"slot_id": str(slot_id), "scheduled_at": scheduled_at.isoformat()}),
         })
+        job_meta = db.execute(text("""
+            SELECT j.title AS job_title, c.full_name AS candidate_name
+            FROM applications a
+            JOIN jobs j ON j.id = a.job_id
+            JOIN candidates c ON c.id = a.candidate_id
+            WHERE a.id = :aid
+        """), {"aid": slot["application_id"]}).mappings().first()
+        job_title = (job_meta["job_title"] if job_meta else "your application") or "your application"
+        candidate_name = (job_meta["candidate_name"] if job_meta else "Candidate") or "Candidate"
+        when_label = scheduled_at.strftime("%d %b %Y %H:%M UTC")
+        notify_interview_scheduled(
+            db,
+            slot["candidate_user_id"],
+            interview_id,
+            job_title,
+            when_text=when_label,
+            mode=slot["interview_mode"],
+        )
+        notify_hospital_hr(
+            db,
+            slot["hospital_id"],
+            "slot_booked",
+            f"Interview confirmed: {candidate_name} ({job_title})",
+            f"{slot['interview_round']} confirmed for {when_label} ({slot['interview_mode']}).",
+            entity_type="interview",
+            entity_id=interview_id,
+        )
         db.commit()
     except Exception:
         db.rollback()
@@ -562,6 +607,25 @@ def cancel_interview(
             },
             f"interview-cancellation:{interview_id}",
         )
+
+        cancel_meta = db.execute(text("""
+            SELECT c.user_id AS candidate_user_id, j.title AS job_title
+            FROM hros_interviews i
+            JOIN applications a ON a.id = i.application_id
+            JOIN candidates c ON c.id = a.candidate_id
+            JOIN jobs j ON j.id = a.job_id
+            WHERE i.id = :id
+        """), {"id": interview_id}).mappings().first()
+        if cancel_meta and cancel_meta["candidate_user_id"]:
+            create_notification(
+                db,
+                cancel_meta["candidate_user_id"],
+                "interview_cancelled",
+                f"Interview cancelled for {cancel_meta['job_title']}",
+                f"Reason: {reason}",
+                entity_type="interview",
+                entity_id=interview_id,
+            )
 
         db.commit()
 

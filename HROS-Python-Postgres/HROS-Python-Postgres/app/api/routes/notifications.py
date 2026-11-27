@@ -30,7 +30,15 @@ def list_notifications(
         params["is_read"] = is_read
     base += " ORDER BY created_at DESC LIMIT :limit"
     rows = db.execute(text(base), params).mappings().all()
-    return {"notifications": [dict(r) for r in rows]}
+    unread = db.execute(
+        text("SELECT count(*) FROM notifications WHERE user_id = :uid AND is_read = false"),
+        {"uid": str(principal.user_id)},
+    ).scalar()
+    return {
+        "success": True,
+        "notifications": [dict(r) for r in rows],
+        "unreadCount": int(unread or 0),
+    }
 
 
 @router.get("/notifications/unread-count")

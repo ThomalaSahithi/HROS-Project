@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { useTheme } from "next-themes";
 
 // ============================================
 // TYPES
@@ -333,6 +334,7 @@ export default function HROSChatbotPage() {
   const [error, setError] = useState("");
   const [failedPrompt, setFailedPrompt] = useState<FailedPrompt | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const { resolvedTheme, setTheme: setGlobalTheme } = useTheme();
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -435,13 +437,10 @@ export default function HROSChatbotPage() {
   // ==========================================
 
   useEffect(() => {
-    try {
-      const savedTheme = window.localStorage.getItem("hros-chat-theme");
-      if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
-    } catch {
-      // The page remains usable when browser storage is disabled.
+    if (resolvedTheme === "light" || resolvedTheme === "dark") {
+      setTheme(resolvedTheme);
     }
-  }, []);
+  }, [resolvedTheme]);
 
   useEffect(() => {
     try {
@@ -665,6 +664,7 @@ export default function HROSChatbotPage() {
 
   function changeTheme(nextTheme: "light" | "dark") {
     setTheme(nextTheme);
+    setGlobalTheme(nextTheme);
     setSettingsOpen(false);
     setAccountMenuOpen(false);
   }

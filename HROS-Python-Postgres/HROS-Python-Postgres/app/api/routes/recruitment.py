@@ -27,6 +27,13 @@ from app.services.matching import calculate_match
 from app.services.screening import evaluate_answers
 from app.services.embeddings import embed_text
 from app.services.vector_matching import calculate_vector_similarity
+from app.services.notifications import (
+    create_notification,
+    notify_application_update,
+    notify_hospital_hr,
+    notify_interview_scheduled,
+    notify_screening_invite,
+)
 
 router=APIRouter()
 
@@ -742,7 +749,17 @@ def invite_screening(application_id: UUID, template_id: UUID, db: Session=Depend
     app=assert_application_access(db,application_id,principal)
     t=db.execute(text("SELECT id FROM screening_templates WHERE id=:id AND vacancy_id=:vid AND status='published'"), {"id":template_id,"vid":app["job_id"]}).scalar()
     if not t: raise HTTPException(404,"Published screening template not found")
-    sid=uuid4(); db.execute(text("INSERT INTO candidate_screenings(id,application_id,template_id,status,answers) VALUES(:id,:aid,:tid,'invited','{}'::jsonb)"), {"id":sid,"aid":application_id,"tid":template_id}); db.commit()
+    sid=uuid4(); db.execute(text("INSERT INTO candidate_screenings(id,application_id,template_id,status,answers) VALUES(:id,:aid,:tid,'invited','{}'::jsonb)"), {"id":sid,"aid":application_id,"tid":template_id})
+    sc_meta = db.execute(text("""
+        SELECT c.user_id AS candidate_user_id, j.title AS job_title
+        FROM applications a
+        JOIN candidates c ON c.id = a.candidate_id
+        JOIN jobs j ON j.id = a.job_id
+        WHERE a.id = :aid
+    """), {"aid": application_id}).mappings().first()
+    if sc_meta and sc_meta["candidate_user_id"]:
+        notify_screening_invite(db, sc_meta["candidate_user_id"], sid, sc_meta["job_title"] or "your application")
+    db.commit()
     return {"screening_id":str(sid),"status":"invited"}
 
 @router.get("/screenings/{screening_id}")
@@ -821,6 +838,23 @@ def update_screening(screening_id: UUID, payload: ScreeningAnswers, db: Session=
         "after": json.dumps({"status": status, "answers": merged}),
         "reason": "Candidate submitted screening responses" if payload.submit else "Candidate saved screening progress",
     })
+    if payload.submit:
+        sub_meta = db.execute(text("""
+            SELECT c.full_name AS candidate_name, j.title AS job_title
+            FROM applications a
+            JOIN candidates c ON c.id = a.candidate_id
+            JOIN jobs j ON j.id = a.job_id
+            WHERE a.id = :aid
+        """), {"aid": row["application_id"]}).mappings().first()
+        notify_hospital_hr(
+            db,
+            app["hospital_id"],
+            "screening_submitted",
+            f"Screening submitted: {(sub_meta['candidate_name'] if sub_meta else 'Candidate')}",
+            f"Screening responses submitted for {(sub_meta['job_title'] if sub_meta else 'vacancy')} ({status}).",
+            entity_type="screening",
+            entity_id=screening_id,
+        )
     db.commit()
     return {"screening_id":str(screening_id),"status":status,"evaluation":eval_result if principal.is_hr else None}
 
@@ -1151,6 +1185,14 @@ def record_human_decision(application_id: UUID,payload: HumanDecision,db: Sessio
     assert_application_access(db,application_id,principal,allow_candidate=False)
     db.execute(text("INSERT INTO recruitment_audit_logs(id,hospital_id,actor_user_id,entity_type,entity_id,action,after_state,reason) VALUES(gen_random_uuid(),:hid,:uid,'application',:aid,'hr_decision',CAST(:state AS jsonb),:reason)"), {"hid":principal.hospital_id,"uid":principal.user_id,"aid":application_id,"state":json.dumps({"decision":payload.decision}),"reason":payload.reason})
     db.execute(text("UPDATE applications SET status=CASE WHEN :d='advance' THEN 'shortlisted' WHEN :d='select' THEN 'selected' WHEN :d='not_advanced' THEN 'rejected' WHEN :d IN ('hold','request_info') THEN 'under_review' ELSE status END,updated_at=now() WHERE id=:aid"), {"d":payload.decision,"aid":application_id})
+    dec_meta = db.execute(text("""
+        SELECT c.user_id AS candidate_user_id, a.status
+        FROM applications a
+        JOIN candidates c ON c.id = a.candidate_id
+        WHERE a.id = :aid
+    """), {"aid": application_id}).mappings().first()
+    if dec_meta and dec_meta["candidate_user_id"]:
+        notify_application_update(db, dec_meta["candidate_user_id"], application_id, dec_meta["status"])
     db.commit(); return {"application_id":str(application_id),"decision":payload.decision,"recorded_by":str(principal.user_id)}
 
 
@@ -1399,6 +1441,33 @@ def book_interview(
             {"aid": payload.application_id},
         )
 
+        iv_meta = db.execute(text("""
+            SELECT c.user_id AS candidate_user_id, c.full_name AS candidate_name, j.title AS job_title
+            FROM applications a
+            JOIN candidates c ON c.id = a.candidate_id
+            JOIN jobs j ON j.id = a.job_id
+            WHERE a.id = :aid
+        """), {"aid": payload.application_id}).mappings().first()
+        when_label = scheduled_at.strftime("%d %b %Y %H:%M UTC")
+        if iv_meta and iv_meta["candidate_user_id"]:
+            notify_interview_scheduled(
+                db,
+                iv_meta["candidate_user_id"],
+                interview_id,
+                iv_meta["job_title"] or "your application",
+                when_text=when_label,
+                mode=payload.interview_mode,
+            )
+        notify_hospital_hr(
+            db,
+            principal.hospital_id,
+            "interview_scheduled",
+            f"Interview scheduled: {(iv_meta['candidate_name'] if iv_meta else 'Candidate')} ({(iv_meta['job_title'] if iv_meta else 'Vacancy')})",
+            f"{payload.interview_round} on {when_label} ({payload.interview_mode}).",
+            entity_type="interview",
+            entity_id=interview_id,
+        )
+
         db.commit()
 
     except Exception:
@@ -1430,4 +1499,22 @@ def reschedule_interview(interview_id: UUID, scheduled_at: datetime, reason: str
             db.execute(text("INSERT INTO interview_reminders(id,interview_id,reminder_type,scheduled_at,status,idempotency_key) VALUES(:rid,:iid,:type,:when,'pending',:key)"), {"rid":reminder_id,"iid":interview_id,"type":f"{hours}h","when":when,"key":key})
             enqueue(db,"reminder_send",{"reminder_id":str(reminder_id)},f"reminder-send:{key}")
     db.execute(text("INSERT INTO recruitment_audit_logs(id,hospital_id,actor_user_id,entity_type,entity_id,action,before_state,after_state,reason) VALUES(gen_random_uuid(),:hid,:uid,'interview',:id,'rescheduled',CAST(:before AS jsonb),CAST(:after AS jsonb),:reason)"), {"hid":principal.hospital_id,"uid":principal.user_id,"id":interview_id,"before":json.dumps({"scheduled_at":old.isoformat()}),"after":json.dumps({"scheduled_at":scheduled_at.isoformat()}),"reason":reason})
+    rs_meta = db.execute(text("""
+        SELECT c.user_id AS candidate_user_id, j.title AS job_title
+        FROM hros_interviews i
+        JOIN applications a ON a.id = i.application_id
+        JOIN candidates c ON c.id = a.candidate_id
+        JOIN jobs j ON j.id = a.job_id
+        WHERE i.id = :id
+    """), {"id": interview_id}).mappings().first()
+    if rs_meta and rs_meta["candidate_user_id"]:
+        create_notification(
+            db,
+            rs_meta["candidate_user_id"],
+            "interview_rescheduled",
+            f"Interview rescheduled for {rs_meta['job_title']}",
+            f"New time: {scheduled_at.strftime('%d %b %Y %H:%M UTC')}. Reason: {reason}",
+            entity_type="interview",
+            entity_id=interview_id,
+        )
     db.commit(); return {"interview_id":str(interview_id),"status":"rescheduled","scheduled_at":scheduled_at}
