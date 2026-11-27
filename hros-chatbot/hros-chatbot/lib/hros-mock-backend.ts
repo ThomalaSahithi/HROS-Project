@@ -1,10 +1,13 @@
-// Local JSON-backed datastore for HROS when the external Python/PostgreSQL API is not connected.
+// PostgreSQL-backed datastore for HROS via Drizzle ORM (Cloud SQL).
 
 import crypto from "crypto";
-import fs from "fs";
-import path from "path";
-
-const STORE_PERSIST_PATH = path.join(process.cwd(), "data", "hros-store.json");
+import {
+  hashPassword,
+  loadStoreFromPostgres,
+  saveStoreToPostgres,
+  verifyPassword,
+  type PgStoreSnapshot,
+} from "../../../src/db/store.ts";
 
 export type MockRole = "candidate" | "hr_manager" | "recruiter" | "admin";
 
@@ -352,107 +355,12 @@ export interface MockStore {
 
 const HOSPITAL_ID = "11111111-1111-4111-8111-111111111111";
 
-function createEmptyStore(): MockStore {
-  return {
-    users: [],
-    jobs: [],
-    requirementVersions: [],
-    applications: [],
-    resumes: [],
-    templates: [],
-    screenings: [],
-    interviews: [],
-    interviewReminders: [],
-    interviewHistory: [],
-    interviewFeedback: [],
-    interviewSlots: [],
-    auditLogs: [],
-    skillsByCandidate: {},
-    hrNotes: [],
-    faqs: [],
-    supportRequests: [],
-    supportHistory: {},
-    notifications: [],
-    conversations: [],
-    resetTokens: {},
-  };
+async function loadPgStore(): Promise<MockStore> {
+  return (await loadStoreFromPostgres()) as unknown as MockStore;
 }
 
-const globalForMock = globalThis as unknown as { __hrosMockStore?: MockStore };
-
-function loadPersistedStore(): MockStore {
-  const empty = createEmptyStore();
-  try {
-    if (!fs.existsSync(STORE_PERSIST_PATH)) {
-      return empty;
-    }
-    const raw = fs.readFileSync(STORE_PERSIST_PATH, "utf8");
-    const parsed = JSON.parse(raw) as Partial<MockStore>;
-    if (!parsed || typeof parsed !== "object") {
-      return empty;
-    }
-    return {
-      ...empty,
-      ...parsed,
-      users: Array.isArray(parsed.users) ? parsed.users : [],
-      jobs: Array.isArray(parsed.jobs) ? parsed.jobs : [],
-      requirementVersions: Array.isArray(parsed.requirementVersions) ? parsed.requirementVersions : [],
-      applications: Array.isArray(parsed.applications) ? parsed.applications : [],
-      resumes: Array.isArray(parsed.resumes) ? parsed.resumes : [],
-      templates: Array.isArray(parsed.templates) ? parsed.templates : [],
-      screenings: Array.isArray(parsed.screenings) ? parsed.screenings : [],
-      interviews: Array.isArray(parsed.interviews) ? parsed.interviews : [],
-      interviewReminders: Array.isArray(parsed.interviewReminders) ? parsed.interviewReminders : [],
-      interviewHistory: Array.isArray(parsed.interviewHistory) ? parsed.interviewHistory : [],
-      interviewFeedback: Array.isArray(parsed.interviewFeedback) ? parsed.interviewFeedback : [],
-      interviewSlots: Array.isArray(parsed.interviewSlots) ? parsed.interviewSlots : [],
-      auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
-      skillsByCandidate:
-        parsed.skillsByCandidate && typeof parsed.skillsByCandidate === "object"
-          ? parsed.skillsByCandidate
-          : {},
-      hrNotes: Array.isArray(parsed.hrNotes) ? parsed.hrNotes : [],
-      faqs: Array.isArray(parsed.faqs) ? parsed.faqs : [],
-      supportRequests: Array.isArray(parsed.supportRequests) ? parsed.supportRequests : [],
-      supportHistory:
-        parsed.supportHistory && typeof parsed.supportHistory === "object"
-          ? parsed.supportHistory
-          : {},
-      notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
-      conversations: Array.isArray(parsed.conversations) ? parsed.conversations : [],
-      resetTokens:
-        parsed.resetTokens && typeof parsed.resetTokens === "object"
-          ? parsed.resetTokens
-          : {},
-    };
-  } catch {
-    return empty;
-  }
-}
-
-function savePersistedStore(store: MockStore): void {
-  try {
-    const dir = path.dirname(STORE_PERSIST_PATH);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    const tmpPath = `${STORE_PERSIST_PATH}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(store, null, 2), "utf8");
-    fs.renameSync(tmpPath, STORE_PERSIST_PATH);
-  } catch {
-    // Ignore filesystem errors in read-only runtimes.
-  }
-}
-
-export function getMockStore(): MockStore {
-  if (!globalForMock.__hrosMockStore) {
-    const loaded = loadPersistedStore();
-    globalForMock.__hrosMockStore = loaded;
-    if (!fs.existsSync(STORE_PERSIST_PATH)) {
-      savePersistedStore(loaded);
-    }
-  }
-  return globalForMock.__hrosMockStore;
+async function savePgStore(store: MockStore): Promise<void> {
+  await saveStoreToPostgres(store as unknown as PgStoreSnapshot);
 }
 
 function getMockTokenSecret(): string {
@@ -470,20 +378,15 @@ function signMockTokenPayload(encodedPayload: string): string {
     .digest("base64url");
 }
 
-export function createMockToken(userOrId: string | MockUser): string {
-  if (typeof userOrId === "string") {
-    const found = getMockStore().users.find((u) => u.id === userOrId);
-    if (!found) return `hros-mock.${userOrId}`;
-    userOrId = found;
-  }
+export function createMockToken(user: MockUser): string {
   const claims = {
-    id: userOrId.id,
-    email: userOrId.email,
-    fullName: userOrId.fullName,
-    phone: userOrId.phone,
-    role: userOrId.role,
-    department: userOrId.department ?? "",
-    jobTitle: userOrId.jobTitle ?? "",
+    id: user.id,
+    email: user.email,
+    fullName: user.fullName,
+    phone: user.phone,
+    role: user.role,
+    department: user.department ?? "",
+    jobTitle: user.jobTitle ?? "",
     exp: Date.now() + 8 * 60 * 60 * 1000,
   };
   const encoded = Buffer.from(JSON.stringify(claims), "utf8").toString("base64url");
@@ -491,9 +394,8 @@ export function createMockToken(userOrId: string | MockUser): string {
   return `hros-mock.${encoded}.${sig}`;
 }
 
-export function resolveMockUser(token?: string | null): MockUser | null {
+export function resolveMockUser(token: string | null | undefined, store: MockStore): MockUser | null {
   if (!token) return null;
-  const store = getMockStore();
   if (!token.startsWith("hros-mock.")) {
     return null;
   }
@@ -1172,35 +1074,40 @@ export async function handleMockAuthLogin(
   redirectTo?: string;
   error?: string;
 }> {
-  const store = getMockStore();
-  const normalizedEmail = email.trim().toLowerCase();
-  const user = store.users.find((u) => u.email.toLowerCase() === normalizedEmail);
-  if (!user || user.password !== password) {
-    return { ok: false, error: "Email or password is incorrect." };
-  }
+  try {
+    const store = await loadPgStore();
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = store.users.find((u) => u.email.toLowerCase() === normalizedEmail);
+    if (!user || !verifyPassword(password, user.password)) {
+      return { ok: false, error: "Email or password is incorrect." };
+    }
 
-  const normalizedHint = (roleHint || "").trim().toLowerCase();
-  if (normalizedHint === "admin" && !isHrRole(user.role)) {
-    return {
-      ok: false,
-      error:
-        "This account is registered as a Candidate. Switch to the Candidate tab or create an Admin account under Register Now.",
-    };
-  }
-  if (normalizedHint === "candidate" && isHrRole(user.role)) {
-    return {
-      ok: false,
-      error:
-        "This account is registered as an Admin / HR user. Please switch to the Admin tab to sign in.",
-    };
-  }
+    const normalizedHint = (roleHint || "").trim().toLowerCase();
+    if (normalizedHint === "admin" && !isHrRole(user.role)) {
+      return {
+        ok: false,
+        error:
+          "This account is registered as a Candidate. Switch to the Candidate tab or create an Admin / HR account under Register Now.",
+      };
+    }
+    if (normalizedHint === "candidate" && isHrRole(user.role)) {
+      return {
+        ok: false,
+        error:
+          "This account is registered as an Admin / HR user. Please switch to the Admin / HR tab to sign in.",
+      };
+    }
 
-  return {
-    ok: true,
-    token: createMockToken(user),
-    role: user.role,
-    redirectTo: isHrRole(user.role) ? "/recruiter" : "/candidate",
-  };
+    return {
+      ok: true,
+      token: createMockToken(user),
+      role: user.role,
+      redirectTo: isHrRole(user.role) ? "/recruiter" : "/candidate",
+    };
+  } catch (error) {
+    console.error("Login database error:", error);
+    return { ok: false, error: "Unable to sign in right now. Please try again." };
+  }
 }
 
 export async function handleMockAuthRegister(body: {
@@ -1211,77 +1118,92 @@ export async function handleMockAuthRegister(body: {
   role?: string;
   department?: string;
 }): Promise<{ status: number; data: Record<string, unknown> }> {
-  const store = getMockStore();
-  const normalizedEmail = body.email.trim().toLowerCase();
-  if (store.users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
-    return { status: 409, data: { detail: "An account with this email already exists." } };
-  }
-  const normalizedRole: MockRole =
-    String(body.role || "").trim().toLowerCase() === "admin"
-      ? "admin"
-      : "candidate";
-  const newUser: MockUser = {
-    id: crypto.randomUUID(),
-    email: normalizedEmail,
-    password: body.password,
-    fullName: body.full_name.trim(),
-    phone: body.phone.trim(),
-    role: normalizedRole,
-    jobTitle: normalizedRole === "admin" ? "Hospital Admin" : undefined,
-    department:
-      normalizedRole === "admin"
-        ? (body.department?.trim() || "Hospital Administration")
-        : undefined,
-    createdAt: new Date().toISOString(),
-  };
-  store.users.push(newUser);
-  if (normalizedRole === "candidate") {
-    store.skillsByCandidate[newUser.id] = [];
-  }
-  savePersistedStore(store);
-  return {
-    status: 201,
-    data: {
-      success: true,
-      message: `${normalizedRole === "admin" ? "Admin / HR" : "Candidate"} account created successfully.`,
-      user: {
-        id: newUser.id,
-        email: newUser.email,
-        full_name: newUser.fullName,
-        role: newUser.role,
+  try {
+    const store = await loadPgStore();
+    const normalizedEmail = body.email.trim().toLowerCase();
+    if (store.users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
+      return { status: 409, data: { detail: "An account with this email already exists." } };
+    }
+    const normalizedRole: MockRole =
+      String(body.role || "").trim().toLowerCase() === "admin"
+        ? "admin"
+        : "candidate";
+    const newUser: MockUser = {
+      id: crypto.randomUUID(),
+      email: normalizedEmail,
+      password: hashPassword(body.password),
+      fullName: body.full_name.trim(),
+      phone: body.phone.trim(),
+      role: normalizedRole,
+      jobTitle: normalizedRole === "admin" ? "Hospital Admin" : undefined,
+      department:
+        normalizedRole === "admin"
+          ? (body.department?.trim() || "Hospital Administration")
+          : undefined,
+      createdAt: new Date().toISOString(),
+    };
+    store.users.push(newUser);
+    if (normalizedRole === "candidate") {
+      store.skillsByCandidate[newUser.id] = [];
+    }
+    await savePgStore(store);
+    return {
+      status: 201,
+      data: {
+        success: true,
+        message: `${normalizedRole === "admin" ? "Admin / HR" : "Candidate"} account created successfully.`,
+        user: {
+          id: newUser.id,
+          email: newUser.email,
+          full_name: newUser.fullName,
+          role: newUser.role,
+        },
       },
-    },
-  };
+    };
+  } catch (error) {
+    console.error("Registration database error:", error);
+    return { status: 500, data: { detail: "Unable to create account right now. Please try again." } };
+  }
 }
 
 export async function handleMockForgotPassword(email: string): Promise<{ status: number; data: Record<string, unknown> }> {
-  const store = getMockStore();
-  const user = store.users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
-  if (user) {
-    const token = crypto.randomUUID();
-    store.resetTokens[token] = user.id;
-    savePersistedStore(store);
+  try {
+    const store = await loadPgStore();
+    const user = store.users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
+    if (user) {
+      const token = crypto.randomUUID();
+      store.resetTokens[token] = user.id;
+      await savePgStore(store);
+    }
+    return {
+      status: 200,
+      data: { success: true, message: "If an account exists for that email, reset instructions have been prepared." },
+    };
+  } catch (error) {
+    console.error("Forgot password database error:", error);
+    return { status: 500, data: { detail: "Unable to process password reset request." } };
   }
-  return {
-    status: 200,
-    data: { success: true, message: "If an account exists for that email, reset instructions have been prepared." },
-  };
 }
 
 export async function handleMockResetPassword(token: string, password: string): Promise<{ status: number; data: Record<string, unknown> }> {
-  const store = getMockStore();
-  const userId = store.resetTokens[token];
-  if (!userId) {
-    return { status: 400, data: { detail: "Reset token is invalid or has expired." } };
+  try {
+    const store = await loadPgStore();
+    const userId = store.resetTokens[token];
+    if (!userId) {
+      return { status: 400, data: { detail: "Reset token is invalid or has expired." } };
+    }
+    const user = store.users.find((u) => u.id === userId);
+    if (!user) {
+      return { status: 404, data: { detail: "User account not found." } };
+    }
+    user.password = hashPassword(password);
+    delete store.resetTokens[token];
+    await savePgStore(store);
+    return { status: 200, data: { success: true, message: "Password updated successfully." } };
+  } catch (error) {
+    console.error("Reset password database error:", error);
+    return { status: 500, data: { detail: "Unable to reset password right now." } };
   }
-  const user = store.users.find((u) => u.id === userId);
-  if (!user) {
-    return { status: 404, data: { detail: "User account not found." } };
-  }
-  user.password = password;
-  delete store.resetTokens[token];
-  savePersistedStore(store);
-  return { status: 200, data: { success: true, message: "Password updated successfully." } };
 }
 
 export async function handleMockApiRequest(
@@ -1289,13 +1211,21 @@ export async function handleMockApiRequest(
   init: RequestInit,
   token: string,
 ): Promise<Response> {
-  const store = getMockStore();
-  const method = (init.method || "GET").toUpperCase();
-  const response = await dispatchMockApiRequest(store, path, init, token, method);
-  if (method !== "GET" && response.status < 500) {
-    savePersistedStore(store);
+  try {
+    const store = await loadPgStore();
+    const method = (init.method || "GET").toUpperCase();
+    const response = await dispatchMockApiRequest(store, path, init, token, method);
+    if (method !== "GET" && response.status < 500) {
+      await savePgStore(store);
+    }
+    return response;
+  } catch (error) {
+    console.error("PostgreSQL API request failed:", error);
+    return json(
+      { success: false, detail: "Database request failed. Please try again later.", error: "Database request failed." },
+      500
+    );
   }
-  return response;
 }
 
 async function dispatchMockApiRequest(
@@ -1305,7 +1235,7 @@ async function dispatchMockApiRequest(
   token: string,
   method: string,
 ): Promise<Response> {
-  const user = resolveMockUser(token);
+  const user = resolveMockUser(token, store);
   if (!user) {
     return json({ success: false, detail: "Invalid or expired session.", error: "Authentication required." }, 401);
   }

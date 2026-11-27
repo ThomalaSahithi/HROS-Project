@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff, RefreshCw, X } from "lucide-react";
+import { signInWithPopup } from "firebase/auth";
+import { auth, googleAuthProvider } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 
 type SignUpFormProps = React.ComponentPropsWithoutRef<"div"> & {
@@ -127,6 +129,39 @@ export function SignUpForm({
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "An error occurred.");
     } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleGoogleSignUp = async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const credential = await signInWithPopup(auth, googleAuthProvider);
+      const idToken = await credential.user.getIdToken();
+      const response = await fetch("/api/auth/google", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          idToken,
+          roleHint: roleTab,
+          department: roleTab === "admin" ? department.trim() : "",
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(result.error || "Google registration failed.");
+      }
+      const target =
+        typeof result.redirectTo === "string" && result.redirectTo
+          ? result.redirectTo
+          : roleTab === "admin"
+            ? "/recruiter"
+            : "/candidate";
+      window.location.assign(target);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Google registration failed.");
       setIsLoading(false);
     }
   };
@@ -411,6 +446,15 @@ export function SignUpForm({
               : roleTab === "admin"
                 ? "Register as Admin / HR"
                 : "Register as Candidate"}
+          </button>
+
+          <button
+            type="button"
+            disabled={isLoading}
+            onClick={() => void handleGoogleSignUp()}
+            className="flex w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white py-2.5 text-sm font-semibold text-slate-800 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Continue with Google ({roleTab === "admin" ? "Admin / HR" : "Candidate"})
           </button>
 
           <p className="pt-1 text-center text-sm text-slate-700">
