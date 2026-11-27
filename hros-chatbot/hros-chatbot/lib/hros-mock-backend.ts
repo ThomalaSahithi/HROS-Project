@@ -1,11 +1,10 @@
-// In-memory mock backend for HROS when the external Python/PostgreSQL API is not connected.
+// Local JSON-backed datastore for HROS when the external Python/PostgreSQL API is not connected.
 
 import crypto from "crypto";
 import fs from "fs";
-import os from "os";
 import path from "path";
 
-const MOCK_USERS_PERSIST_PATH = path.join(os.tmpdir(), "hros-mock-users.json");
+const STORE_PERSIST_PATH = path.join(process.cwd(), "data", "hros-store.json");
 
 export type MockRole = "candidate" | "hr_manager" | "recruiter" | "admin";
 
@@ -353,1419 +352,93 @@ export interface MockStore {
 
 const HOSPITAL_ID = "11111111-1111-4111-8111-111111111111";
 
-const SEED_IDS = {
-  adminUser: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa0",
-  hrUser: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
-  hrTeam2: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
-  candidate1: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1",
-  candidate2: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2",
-  candidateA: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3",
-  candidateB: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4",
-  candidateC: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb5",
-  job1: "cccccccc-cccc-4ccc-8ccc-ccccccccccc1",
-  job2: "cccccccc-cccc-4ccc-8ccc-ccccccccccc2",
-  job3: "cccccccc-cccc-4ccc-8ccc-ccccccccccc3",
-  job4: "cccccccc-cccc-4ccc-8ccc-ccccccccccc4",
-  job5: "cccccccc-cccc-4ccc-8ccc-ccccccccccc5",
-  app1: "dddddddd-dddd-4ddd-8ddd-ddddddddddd1",
-  app2: "dddddddd-dddd-4ddd-8ddd-ddddddddddd2",
-  appA: "dddddddd-dddd-4ddd-8ddd-ddddddddddd3",
-  appB: "dddddddd-dddd-4ddd-8ddd-ddddddddddd4",
-  appC: "dddddddd-dddd-4ddd-8ddd-ddddddddddd5",
-  resume1: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1",
-  resume2: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2",
-  resumeA: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee3",
-  resumeB: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee4",
-  resumeC: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5",
-  template1: "ffffffff-ffff-4fff-8fff-fffffffffff1",
-  template2: "ffffffff-ffff-4fff-8fff-fffffffffff2",
-  template5: "ffffffff-ffff-4fff-8fff-fffffffffff5",
-  screening1: "12121212-1212-4121-8121-121212121212",
-  screening2: "12121212-1212-4121-8121-121212121213",
-  screeningA: "12121212-1212-4121-8121-121212121214",
-  screeningB: "12121212-1212-4121-8121-121212121215",
-  interview1: "23232323-2323-4232-8232-232323232323",
-  slot1: "78787878-7878-4787-8787-787878787801",
-  slot2: "78787878-7878-4787-8787-787878787802",
-  slot3: "78787878-7878-4787-8787-787878787803",
-  req1: "67676767-6767-4676-8676-676767676761",
-  req2: "67676767-6767-4676-8676-676767676762",
-  req3: "67676767-6767-4676-8676-676767676763",
-  req5: "67676767-6767-4676-8676-676767676765",
-  support1: "34343434-3434-4343-8343-343434343434",
-  notif1: "45454545-4545-4454-8454-454545454545",
-  conv1: "56565656-5656-4565-8565-565656565656",
-};
-
-function createSeedStore(): MockStore {
-  const now = new Date();
-  const daysAgo = (days: number) =>
-    new Date(now.getTime() - days * 86400_000).toISOString();
-  const daysAhead = (days: number) =>
-    new Date(now.getTime() + days * 86400_000).toISOString();
-  const dateOnlyAhead = (days: number) =>
-    daysAhead(days).slice(0, 10);
-
+function createEmptyStore(): MockStore {
   return {
-    users: [
-      {
-        id: SEED_IDS.adminUser,
-        email: "admin@hros.demo",
-        password: "HrosAdmin123!",
-        fullName: "Dr. Meera Krishnan",
-        phone: "+91 98765 43200",
-        role: "admin",
-        jobTitle: "Hospital Admin",
-        department: "Hospital Administration",
-        createdAt: daysAgo(120),
-      },
-      {
-        id: SEED_IDS.hrUser,
-        email: "hr@hros.demo",
-        password: "HrosRecruiter123!",
-        fullName: "Ananya Sharma",
-        phone: "+91 98765 43210",
-        role: "hr_manager",
-        jobTitle: "HR Manager",
-        department: "Human Resources",
-        createdAt: daysAgo(90),
-      },
-      {
-        id: SEED_IDS.hrTeam2,
-        email: "recruiter@hros.demo",
-        password: "HrosRecruiter123!",
-        fullName: "Vikram Menon",
-        phone: "+91 98765 43211",
-        role: "recruiter",
-        jobTitle: "Clinical Recruiter",
-        department: "Talent Acquisition",
-        createdAt: daysAgo(80),
-      },
-      {
-        id: SEED_IDS.candidate1,
-        email: "candidate@hros.demo",
-        password: "HrosCandidate123!",
-        fullName: "Dr. Priya Nair",
-        phone: "+91 98111 22334",
-        role: "candidate",
-        qualifications: "MBBS, MD (General Medicine), ACLS Certified",
-        experienceYears: 5,
-        location: "Bengaluru, India",
-        linkedinUrl: "https://linkedin.com/in/priya-nair-md",
-        summary: "Emergency and internal medicine physician with 5 years of acute care and ICU triage experience.",
-        createdAt: daysAgo(45),
-      },
-      {
-        id: SEED_IDS.candidate2,
-        email: "rohan.kulkarni@example.com",
-        password: "HrosCandidate123!",
-        fullName: "Rohan Kulkarni",
-        phone: "+91 98222 33445",
-        role: "candidate",
-        qualifications: "B.Sc. Nursing, Critical Care Certification",
-        experienceYears: 4,
-        location: "Hyderabad, India",
-        linkedinUrl: "",
-        summary: "ICU registered nurse skilled in ventilator management, hemodynamic monitoring, and sepsis protocols.",
-        createdAt: daysAgo(30),
-      },
-      {
-        id: SEED_IDS.candidateA,
-        email: "ananya.rao.demo@example.com",
-        password: "HrosCandidate123!",
-        fullName: "Ananya Rao (Demo Candidate A — Strong)",
-        phone: "+91 98333 11101",
-        role: "candidate",
-        qualifications: "M.Sc. Health Informatics, B.Tech Computer Science",
-        experienceYears: 5,
-        location: "Bengaluru, India",
-        linkedinUrl: "",
-        summary: "Clinical data engineer with 5 years building Python, PostgreSQL, HL7/FHIR ETL pipelines and Dockerized hospital analytics.",
-        createdAt: daysAgo(10),
-      },
-      {
-        id: SEED_IDS.candidateB,
-        email: "vikram.nair.demo@example.com",
-        password: "HrosCandidate123!",
-        fullName: "Vikram Nair (Demo Candidate B — Partial)",
-        phone: "+91 98333 11102",
-        role: "candidate",
-        qualifications: "B.Tech Information Technology",
-        experienceYears: 3.5,
-        location: "Chennai, India",
-        linkedinUrl: "",
-        summary: "Data engineer experienced in Python, SQL, PostgreSQL, and batch ETL workflows; transitioning into healthcare interoperability.",
-        createdAt: daysAgo(9),
-      },
-      {
-        id: SEED_IDS.candidateC,
-        email: "meera.joshi.demo@example.com",
-        password: "HrosCandidate123!",
-        fullName: "Meera Joshi (Demo Candidate C — Gap)",
-        phone: "+91 98333 11103",
-        role: "candidate",
-        qualifications: "B.Sc. Statistics",
-        experienceYears: 1.5,
-        location: "Pune, India",
-        linkedinUrl: "",
-        summary: "Junior reporting analyst focused on spreadsheet dashboards and hospital occupancy reports.",
-        createdAt: daysAgo(8),
-      },
-    ],
-    jobs: [
-      {
-        id: SEED_IDS.job1,
-        title: "Senior ICU Staff Nurse",
-        department: "Critical Care",
-        description:
-          "Lead bedside critical care nursing in our 24-bed medical-surgical ICU, coordinating ventilator weaning and emergency response.",
-        qualifications: "B.Sc. Nursing or GNM with active state nursing registration; ACLS/BLS preferred.",
-        experience_required: "3+ years in ICU / Critical Care",
-        employment_type: "Full-time",
-        salary_range: "₹6.5L - ₹9.0L per annum",
-        status: "published",
-        application_deadline: dateOnlyAhead(30),
-        created_at: daysAgo(20),
-      },
-      {
-        id: SEED_IDS.job2,
-        title: "Resident Medical Officer (Emergency)",
-        department: "Emergency Medicine",
-        description:
-          "Manage acute emergency triage, stabilization, and multidisciplinary handoffs across rotational hospital shifts.",
-        qualifications: "MBBS with valid medical council registration; ACLS/ATLS preferred.",
-        experience_required: "2-5 years in Emergency / Acute Care",
-        employment_type: "Full-time",
-        salary_range: "₹10.0L - ₹14.0L per annum",
-        status: "published",
-        application_deadline: dateOnlyAhead(25),
-        created_at: daysAgo(18),
-      },
-      {
-        id: SEED_IDS.job3,
-        title: "Clinical Pharmacist",
-        department: "Hospital Pharmacy",
-        description:
-          "Oversee inpatient medication reconciliation, antimicrobial stewardship, and clinical ward rounds.",
-        qualifications: "Pharm.D or M.Pharm (Clinical Pharmacy) with registered pharmacist license.",
-        experience_required: "2+ years in hospital pharmacy",
-        employment_type: "Full-time",
-        salary_range: "₹5.5L - ₹7.5L per annum",
-        status: "published",
-        application_deadline: dateOnlyAhead(40),
-        created_at: daysAgo(12),
-      },
-      {
-        id: SEED_IDS.job4,
-        title: "MRI & CT Technologist",
-        department: "Radiology & Imaging",
-        description:
-          "Operate 3T MRI and 128-slice CT scanners with strict patient radiation safety and contrast protocols.",
-        qualifications: "B.Sc. Medical Imaging Technology / Radiography.",
-        experience_required: "2+ years",
-        employment_type: "Full-time",
-        salary_range: "₹4.8L - ₹6.5L per annum",
-        status: "draft",
-        application_deadline: dateOnlyAhead(45),
-        created_at: daysAgo(5),
-      },
-      {
-        id: SEED_IDS.job5,
-        title: "Clinical Data Engineer",
-        department: "Health Informatics & Clinical Analytics",
-        description:
-          "Design and maintain secure hospital clinical data pipelines using Python, SQL, PostgreSQL, and HL7/FHIR standards for EHR interoperability and quality reporting.",
-        qualifications: "B.Tech / M.Sc. in Computer Science, Health Informatics, or equivalent.",
-        experience_required: "3+ years in clinical or healthcare data engineering",
-        employment_type: "Full-time",
-        salary_range: "₹12.0L - ₹18.0L per annum",
-        status: "published",
-        application_deadline: dateOnlyAhead(35),
-        created_at: daysAgo(10),
-      },
-    ],
-    requirementVersions: [
-      {
-        id: SEED_IDS.req1,
-        vacancy_id: SEED_IDS.job1,
-        version_number: 1,
-        status: "approved",
-        mandatory_skills: ["ICU Stabilization", "Ventilator Management", "Sepsis Protocol"],
-        preferred_skills: ["Hemodynamic Monitoring", "Patient Triage"],
-        min_experience_years: 3,
-        qualifications: ["B.Sc. Nursing", "State Nursing Registration"],
-        certifications: ["ACLS", "BLS"],
-        weights: {
-          mandatory_skills: 35,
-          preferred_skills: 15,
-          experience: 20,
-          qualifications: 20,
-          certifications: 10,
-        },
-        approved_by: "Ananya Sharma",
-        approved_at: daysAgo(19),
-        created_at: daysAgo(20),
-        updated_at: daysAgo(19),
-      },
-      {
-        id: SEED_IDS.req2,
-        vacancy_id: SEED_IDS.job2,
-        version_number: 1,
-        status: "approved",
-        mandatory_skills: ["Emergency Triage", "Airway Management", "ICU Stabilization"],
-        preferred_skills: ["Sepsis Protocol", "Multidisciplinary Handoffs"],
-        min_experience_years: 2,
-        qualifications: ["MBBS", "Medical Council Registration"],
-        certifications: ["ACLS", "ATLS"],
-        weights: {
-          mandatory_skills: 35,
-          preferred_skills: 15,
-          experience: 20,
-          qualifications: 20,
-          certifications: 10,
-        },
-        approved_by: "Ananya Sharma",
-        approved_at: daysAgo(17),
-        created_at: daysAgo(18),
-        updated_at: daysAgo(17),
-      },
-      {
-        id: SEED_IDS.req3,
-        vacancy_id: SEED_IDS.job3,
-        version_number: 1,
-        status: "approved",
-        mandatory_skills: ["Medication Reconciliation", "Antimicrobial Stewardship"],
-        preferred_skills: ["Clinical Ward Rounds"],
-        min_experience_years: 2,
-        qualifications: ["Pharm.D", "M.Pharm"],
-        certifications: ["Registered Pharmacist License"],
-        weights: {
-          mandatory_skills: 35,
-          preferred_skills: 15,
-          experience: 20,
-          qualifications: 20,
-          certifications: 10,
-        },
-        approved_by: "Dr. Meera Krishnan",
-        approved_at: daysAgo(11),
-        created_at: daysAgo(12),
-        updated_at: daysAgo(11),
-      },
-      {
-        id: SEED_IDS.req5,
-        vacancy_id: SEED_IDS.job5,
-        version_number: 1,
-        status: "approved",
-        mandatory_skills: ["Python", "SQL", "PostgreSQL", "FHIR"],
-        preferred_skills: ["HL7", "ETL", "Docker"],
-        min_experience_years: 3,
-        qualifications: ["B.Tech", "M.Sc. Health Informatics"],
-        certifications: ["HIPAA Compliance"],
-        weights: {
-          mandatory_skills: 45,
-          preferred_skills: 15,
-          experience: 20,
-          qualifications: 10,
-          certifications: 10,
-        },
-        approved_by: "Ananya Sharma",
-        approved_at: daysAgo(9),
-        created_at: daysAgo(10),
-        updated_at: daysAgo(9),
-      },
-    ],
-    applications: [
-      {
-        id: SEED_IDS.app1,
-        job_id: SEED_IDS.job2,
-        candidate_id: SEED_IDS.candidate1,
-        status: "interview_scheduled",
-        applied_at: daysAgo(7),
-        updated_at: daysAgo(2),
-        match_score: 91,
-        match_stale: false,
-        requirement_version_id: SEED_IDS.req2,
-        algorithm_version: "hros-deterministic-matcher-v2.1",
-        match_calculated_at: daysAgo(6),
-        component_scores: {
-          requirements_covered: 4,
-          requirements_earned_weight: 91,
-          requirements_total_weight: 100,
-          qualifications: 95,
-          experience: 90,
-          clinical_skills: 88,
-          vector_similarity: {
-            similarity: 0.89,
-            provider: "hros-local-matcher",
-            embedding_model: "clinical-role-v1",
-          },
-        },
-        gaps: {
-          matched: [
-            { requirement: "MBBS & Medical Council Registration", type: "mandatory", weight: 20, match_type: "exact", reason: "Verified in resume qualifications" },
-            { requirement: "ACLS Certification", type: "certification", weight: 10, match_type: "exact", reason: "Listed under active certifications" },
-            { requirement: "2+ years Acute / Emergency Care", type: "experience", weight: 20, match_type: "exact", reason: "5 years emergency medicine experience" },
-            { requirement: "Emergency Triage & Airway Management", type: "mandatory", weight: 35, match_type: "exact", reason: "Evidenced in Senior Resident experience" },
-          ],
-          missing_mandatory: [],
-          partial_or_unknown: [
-            { requirement: "ATLS Trauma Certification", type: "preferred", weight: 10, reason: "Not explicitly mentioned in resume" },
-          ],
-        },
-        warnings: [],
-        field_provenance: {
-          qualifications: {
-            value: "MBBS, MD (General Medicine), ACLS Certified",
-            source: "hr_verified",
-            original_extracted: "MBBS, MD (General Medicine), ACLS Certified",
-            verified_by: "Ananya Sharma",
-            verified_at: daysAgo(5),
-          },
-          experience_years: {
-            value: 5,
-            source: "ai_extracted",
-            original_extracted: 5,
-          },
-          skills: {
-            value: ["Emergency Triage", "ACLS", "Airway Management", "ICU Stabilization", "Sepsis Protocol"],
-            source: "ai_extracted",
-            original_extracted: ["Emergency Triage", "ACLS", "Airway Management", "ICU Stabilization", "Sepsis Protocol"],
-          },
-          certifications: {
-            value: ["Advanced Cardiac Life Support (ACLS)"],
-            source: "candidate_declared",
-            original_extracted: ["Advanced Cardiac Life Support (ACLS)"],
-          },
-        },
-      },
-      {
-        id: SEED_IDS.app2,
-        job_id: SEED_IDS.job1,
-        candidate_id: SEED_IDS.candidate2,
-        status: "shortlisted",
-        applied_at: daysAgo(5),
-        updated_at: daysAgo(1),
-        match_score: 86,
-        match_stale: false,
-        requirement_version_id: SEED_IDS.req1,
-        algorithm_version: "hros-deterministic-matcher-v2.1",
-        match_calculated_at: daysAgo(4),
-        component_scores: {
-          requirements_covered: 3,
-          requirements_earned_weight: 86,
-          requirements_total_weight: 100,
-          qualifications: 90,
-          experience: 85,
-          clinical_skills: 84,
-        },
-        gaps: {
-          matched: [
-            { requirement: "B.Sc. Nursing", type: "mandatory", weight: 20, match_type: "exact", reason: "Matched in education profile" },
-            { requirement: "3+ years ICU experience", type: "experience", weight: 20, match_type: "exact", reason: "4 years critical care nursing" },
-            { requirement: "Ventilator Management & Sepsis Protocol", type: "mandatory", weight: 35, match_type: "exact", reason: "Evidenced in clinical summary & verified skills" },
-          ],
-          missing_mandatory: [],
-          partial_or_unknown: [
-            { requirement: "Active ACLS renewal date", type: "preferred", weight: 10, reason: "Renewal year not stated" },
-          ],
-        },
-        warnings: ["Confirm state nursing council registration renewal date during HR review."],
-        field_provenance: {
-          qualifications: {
-            value: "B.Sc. Nursing, Critical Care Certification",
-            source: "candidate_declared",
-            original_extracted: "B.Sc. Nursing, Critical Care Certification",
-          },
-          experience_years: {
-            value: 4,
-            source: "ai_extracted",
-            original_extracted: 4,
-          },
-          skills: {
-            value: ["Ventilator Management", "Hemodynamic Monitoring", "Sepsis Protocol", "ICU Stabilization"],
-            source: "ai_extracted",
-            original_extracted: ["Ventilator Management", "Hemodynamic Monitoring", "Sepsis Protocol", "ICU Stabilization"],
-          },
-          certifications: {
-            value: ["Critical Care Certification"],
-            source: "candidate_declared",
-            original_extracted: ["Critical Care Certification"],
-          },
-        },
-      },
-      {
-        id: SEED_IDS.appA,
-        job_id: SEED_IDS.job5,
-        candidate_id: SEED_IDS.candidateA,
-        status: "shortlisted",
-        applied_at: daysAgo(8),
-        updated_at: daysAgo(2),
-        match_score: 94,
-        match_stale: false,
-        requirement_version_id: SEED_IDS.req5,
-        algorithm_version: "hros-deterministic-matcher-v2.1",
-        match_calculated_at: daysAgo(6),
-        component_scores: {
-          requirements_covered: 7,
-          requirements_earned_weight: 94,
-          requirements_total_weight: 100,
-          qualifications: 100,
-          experience: 100,
-          clinical_skills: 92,
-        },
-        gaps: {
-          matched: [
-            { requirement: "Python", type: "mandatory", weight: 11.25, match_type: "exact", reason: "HR-verified from clinical pipeline work" },
-            { requirement: "SQL", type: "mandatory", weight: 11.25, match_type: "exact", reason: "Verified in EHR warehouse projects" },
-            { requirement: "PostgreSQL", type: "mandatory", weight: 11.25, match_type: "exact", reason: "Exact skill match with pgvector/Postgres evidence" },
-            { requirement: "FHIR", type: "mandatory", weight: 11.25, match_type: "exact", reason: "Built HL7 FHIR R4 patient data ingestion service" },
-            { requirement: "3+ years experience", type: "experience", weight: 20, match_type: "exact", reason: "5 years relevant clinical data engineering" },
-            { requirement: "HL7, ETL, Docker", type: "preferred", weight: 15, match_type: "exact", reason: "All preferred skills evidenced" },
-          ],
-          missing_mandatory: [],
-          partial_or_unknown: [
-            { requirement: "HIPAA Compliance certification", type: "certification", weight: 10, reason: "Experience noted, certificate number not yet verified" },
-          ],
-        },
-        warnings: [],
-        field_provenance: {
-          qualifications: {
-            value: "M.Sc. Health Informatics, B.Tech Computer Science",
-            source: "hr_verified",
-            original_extracted: "M.Sc. Health Informatics, B.Tech Computer Science",
-            verified_by: "Ananya Sharma",
-            verified_at: daysAgo(5),
-          },
-          experience_years: {
-            value: 5,
-            source: "hr_verified",
-            original_extracted: 5,
-            verified_by: "Ananya Sharma",
-            verified_at: daysAgo(5),
-          },
-          skills: {
-            value: ["Python", "SQL", "PostgreSQL", "FHIR", "HL7", "ETL", "Docker"],
-            source: "hr_verified",
-            original_extracted: ["Python", "SQL", "PostgreSQL", "FHIR", "HL7", "ETL", "Docker"],
-            verified_by: "Ananya Sharma",
-            verified_at: daysAgo(5),
-          },
-          certifications: {
-            value: ["HL7 FHIR Fundamentals"],
-            source: "ai_extracted",
-            original_extracted: ["HL7 FHIR Fundamentals"],
-          },
-        },
-      },
-      {
-        id: SEED_IDS.appB,
-        job_id: SEED_IDS.job5,
-        candidate_id: SEED_IDS.candidateB,
-        status: "under_review",
-        applied_at: daysAgo(7),
-        updated_at: daysAgo(3),
-        match_score: 71,
-        match_stale: false,
-        requirement_version_id: SEED_IDS.req5,
-        algorithm_version: "hros-deterministic-matcher-v2.1",
-        match_calculated_at: daysAgo(5),
-        component_scores: {
-          requirements_covered: 5,
-          requirements_earned_weight: 71,
-          requirements_total_weight: 100,
-          qualifications: 85,
-          experience: 90,
-          clinical_skills: 62,
-        },
-        gaps: {
-          matched: [
-            { requirement: "Python", type: "mandatory", weight: 11.25, match_type: "exact", reason: "Evidenced in ETL pipeline engineering" },
-            { requirement: "SQL", type: "mandatory", weight: 11.25, match_type: "exact", reason: "Evidenced across warehouse schemas" },
-            { requirement: "PostgreSQL", type: "mandatory", weight: 11.25, match_type: "alias", reason: "Matched via Postgres alias" },
-            { requirement: "3+ years experience", type: "experience", weight: 20, match_type: "exact", reason: "3.5 years data engineering experience" },
-          ],
-          missing_mandatory: [
-            { requirement: "FHIR", type: "mandatory", weight: 11.25, reason: "No FHIR interoperability evidence found in resume (review before deciding)" },
-          ],
-          partial_or_unknown: [
-            { requirement: "HL7", type: "preferred", weight: 5, reason: "Not mentioned in resume" },
-            { requirement: "HIPAA Compliance", type: "certification", weight: 10, reason: "No certification evidence extracted" },
-          ],
-        },
-        warnings: ["Screening is still in progress — marked Pending (not scored zero)."],
-        field_provenance: {
-          qualifications: {
-            value: "B.Tech Information Technology",
-            source: "ai_extracted",
-            original_extracted: "B.Tech Information Technology",
-          },
-          experience_years: {
-            value: 3.5,
-            source: "ai_extracted",
-            original_extracted: 3.5,
-          },
-          skills: {
-            value: ["Python", "SQL", "PostgreSQL", "ETL"],
-            source: "ai_extracted",
-            original_extracted: ["Python", "SQL", "PostgreSQL", "ETL"],
-          },
-          certifications: {
-            value: [],
-            source: "ai_extracted",
-            original_extracted: [],
-          },
-        },
-      },
-      {
-        id: SEED_IDS.appC,
-        job_id: SEED_IDS.job5,
-        candidate_id: SEED_IDS.candidateC,
-        status: "submitted",
-        applied_at: daysAgo(6),
-        updated_at: daysAgo(6),
-        match_score: 26,
-        match_stale: false,
-        requirement_version_id: SEED_IDS.req5,
-        algorithm_version: "hros-deterministic-matcher-v2.1",
-        match_calculated_at: daysAgo(5),
-        component_scores: {
-          requirements_covered: 1,
-          requirements_earned_weight: 26,
-          requirements_total_weight: 100,
-          qualifications: 50,
-          experience: 40,
-          clinical_skills: 10,
-        },
-        gaps: {
-          matched: [
-            { requirement: "Data Reporting / Statistics", type: "qualification", weight: 10, match_type: "approximate", reason: "B.Sc. Statistics degree detected" },
-          ],
-          missing_mandatory: [
-            { requirement: "Python", type: "mandatory", weight: 11.25, reason: "No Python evidence extracted from resume" },
-            { requirement: "SQL", type: "mandatory", weight: 11.25, reason: "No SQL evidence extracted from resume" },
-            { requirement: "PostgreSQL", type: "mandatory", weight: 11.25, reason: "No PostgreSQL evidence extracted" },
-            { requirement: "FHIR", type: "mandatory", weight: 11.25, reason: "No FHIR evidence extracted" },
-          ],
-          partial_or_unknown: [
-            { requirement: "3+ years experience", type: "experience", weight: 20, reason: "1.5 years extracted (below 3-year target)" },
-          ],
-        },
-        warnings: [
-          "Scanned/short resume layout detected — verify whether additional technical projects exist before making an HR decision.",
-          "Missing mandatory criteria are flagged for HR review only; candidate is NOT auto-rejected.",
-        ],
-        field_provenance: {
-          qualifications: {
-            value: "B.Sc. Statistics",
-            source: "ai_extracted",
-            original_extracted: "B.Sc. Statistics",
-          },
-          experience_years: {
-            value: 1.5,
-            source: "ai_extracted",
-            original_extracted: 1.5,
-          },
-          skills: {
-            value: ["Excel", "Power BI", "Hospital Reporting"],
-            source: "ai_extracted",
-            original_extracted: ["Excel", "Power BI", "Hospital Reporting"],
-          },
-          certifications: {
-            value: [],
-            source: "ai_extracted",
-            original_extracted: [],
-          },
-        },
-      },
-    ],
-    resumes: [
-      {
-        id: SEED_IDS.resume1,
-        application_id: SEED_IDS.app1,
-        filename: "Priya_Nair_Emergency_Medicine_CV.pdf",
-        status: "parsed",
-        size_bytes: 245120,
-        mime_type: "application/pdf",
-        sha256_hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        parser_version: "hros-parser-v1.2",
-        extraction_method: "pdf_text_stream_v2",
-        duplicate_of: null,
-        uploaded_at: daysAgo(7),
-        processed_at: daysAgo(7),
-        extracted_json: {
-          profile: {
-            email: "candidate@hros.demo",
-            phone: "+91 98111 22334",
-            qualifications: "MBBS, MD (General Medicine), ACLS Certified",
-            experience_years: 5,
-            education: [
-              { degree: "MD", field: "General Medicine", institution: "St. John's Medical College", year: "2021" },
-              { degree: "MBBS", field: "Medicine & Surgery", institution: "Bangalore Medical College", year: "2018" },
-            ],
-            experience: [
-              {
-                title: "Senior Resident - Emergency & Acute Care",
-                company: "Manipal Hospital",
-                start_date: "2021",
-                end_date: "Present",
-                description: "Led emergency triage, cardiac resuscitation, and ICU stabilization.",
-              },
-            ],
-            skills: ["Emergency Triage", "ACLS", "Airway Management", "ICU Stabilization", "Sepsis Protocol"],
-            certifications: [{ value: "Advanced Cardiac Life Support (ACLS)" }],
-            projects: ["Rapid Sepsis Escalation Pathway Audit"],
-          },
-        },
-        warnings: [],
-      },
-      {
-        id: SEED_IDS.resume2,
-        application_id: SEED_IDS.app2,
-        filename: "Rohan_Kulkarni_ICU_Nurse_CV.pdf",
-        status: "parsed",
-        size_bytes: 198400,
-        mime_type: "application/pdf",
-        sha256_hash: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-        parser_version: "hros-parser-v1.2",
-        extraction_method: "pdf_text_stream_v2",
-        duplicate_of: null,
-        uploaded_at: daysAgo(5),
-        processed_at: daysAgo(5),
-        extracted_json: {
-          profile: {
-            email: "rohan.kulkarni@example.com",
-            phone: "+91 98222 33445",
-            qualifications: "B.Sc. Nursing, Critical Care Certification",
-            experience_years: 4,
-            education: [
-              { degree: "B.Sc. Nursing", field: "Nursing Sciences", institution: "NIMS Hyderabad", year: "2020" },
-            ],
-            experience: [
-              {
-                title: "Critical Care ICU Nurse",
-                company: "Apollo Hospitals",
-                start_date: "2020",
-                end_date: "Present",
-                description: "Ventilator weaning, hemodynamic monitoring, and rapid sepsis response.",
-              },
-            ],
-            skills: ["Ventilator Management", "Hemodynamic Monitoring", "Sepsis Protocol", "ICU Stabilization"],
-            certifications: [{ value: "Critical Care Certification" }],
-            projects: ["Ventilator-Associated Pneumonia Reduction Protocol"],
-          },
-        },
-        warnings: ["Confirm state nursing council registration renewal date during HR review."],
-      },
-      {
-        id: SEED_IDS.resumeA,
-        application_id: SEED_IDS.appA,
-        filename: "Ananya_Rao_Clinical_Data_Engineer_CV.pdf",
-        status: "parsed",
-        size_bytes: 286400,
-        mime_type: "application/pdf",
-        sha256_hash: "a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0",
-        parser_version: "hros-parser-v1.2",
-        extraction_method: "pdf_text_stream_v2",
-        duplicate_of: null,
-        uploaded_at: daysAgo(8),
-        processed_at: daysAgo(8),
-        extracted_json: {
-          profile: {
-            email: "ananya.rao.demo@example.com",
-            phone: "+91 98333 11101",
-            qualifications: "M.Sc. Health Informatics, B.Tech Computer Science",
-            experience_years: 5,
-            education: [
-              { degree: "M.Sc.", field: "Health Informatics", institution: "IIIT Bangalore", year: "2020" },
-              { degree: "B.Tech", field: "Computer Science", institution: "PES University", year: "2018" },
-            ],
-            experience: [
-              {
-                title: "Senior Clinical Data Engineer",
-                company: "Narayana Health Digital",
-                start_date: "2021",
-                end_date: "Present",
-                description: "Architected Python + PostgreSQL ETL pipelines ingesting HL7 v2 and FHIR R4 clinical records in Dockerized services.",
-              },
-            ],
-            skills: ["Python", "SQL", "PostgreSQL", "FHIR", "HL7", "ETL", "Docker"],
-            certifications: [{ value: "HL7 FHIR Fundamentals" }],
-            projects: ["Hospital-Wide FHIR R4 Interoperability Lake"],
-          },
-        },
-        warnings: [],
-      },
-      {
-        id: SEED_IDS.resumeB,
-        application_id: SEED_IDS.appB,
-        filename: "Vikram_Nair_Data_Engineer_CV.docx",
-        status: "parsed",
-        size_bytes: 164200,
-        mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        sha256_hash: "b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef01a",
-        parser_version: "hros-parser-v1.2",
-        extraction_method: "docx_xml_v1",
-        duplicate_of: null,
-        uploaded_at: daysAgo(7),
-        processed_at: daysAgo(7),
-        extracted_json: {
-          profile: {
-            email: "vikram.nair.demo@example.com",
-            phone: "+91 98333 11102",
-            qualifications: "B.Tech Information Technology",
-            experience_years: 3.5,
-            education: [
-              { degree: "B.Tech", field: "Information Technology", institution: "Anna University", year: "2021" },
-            ],
-            experience: [
-              {
-                title: "Data Engineer",
-                company: "FinEdge Analytics",
-                start_date: "2022",
-                end_date: "Present",
-                description: "Built Python and Postgres SQL ETL jobs processing 40M rows/day.",
-              },
-            ],
-            skills: ["Python", "SQL", "PostgreSQL", "ETL"],
-            certifications: [],
-            projects: ["Automated Data Quality Validation Suite"],
-          },
-        },
-        warnings: ["No explicit FHIR or HL7 healthcare standard references detected."],
-      },
-      {
-        id: SEED_IDS.resumeC,
-        application_id: SEED_IDS.appC,
-        filename: "Meera_Joshi_Analyst_Scan.pdf",
-        status: "parsed",
-        size_bytes: 512000,
-        mime_type: "application/pdf",
-        sha256_hash: "c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef01ab2",
-        parser_version: "hros-parser-v1.2",
-        extraction_method: "ocr_fallback_tesseract",
-        duplicate_of: null,
-        uploaded_at: daysAgo(6),
-        processed_at: daysAgo(6),
-        extracted_json: {
-          profile: {
-            email: "meera.joshi.demo@example.com",
-            phone: "+91 98333 11103",
-            qualifications: "B.Sc. Statistics",
-            experience_years: 1.5,
-            education: [
-              { degree: "B.Sc.", field: "Statistics", institution: "Pune University", year: "2023" },
-            ],
-            experience: [
-              {
-                title: "Junior Reporting Analyst",
-                company: "CareMetrics Clinic",
-                start_date: "2024",
-                end_date: "Present",
-                description: "Prepared Excel and Power BI operational bed-occupancy dashboards.",
-              },
-            ],
-            skills: ["Excel", "Power BI", "Hospital Reporting"],
-            certifications: [],
-            projects: [],
-          },
-        },
-        warnings: ["OCR fallback used on scanned PDF; verify extracted technical skills manually."],
-      },
-    ],
-    templates: [
-      {
-        id: SEED_IDS.template1,
-        vacancy_id: SEED_IDS.job2,
-        status: "published",
-        questions: [
-          {
-            id: "experience",
-            text: "Describe your experience managing high-acuity emergency triage and stabilization.",
-            answer_type: "long_text",
-            required: true,
-            max_score: 5,
-          },
-          {
-            id: "acls",
-            text: "Do you hold an active ACLS certification?",
-            answer_type: "yes_no",
-            required: true,
-            max_score: 5,
-          },
-          {
-            id: "shifts",
-            text: "Are you available for rotational 24/7 emergency department shifts?",
-            answer_type: "yes_no",
-            required: true,
-            max_score: 5,
-          },
-        ],
-        rubric: { passing_score: 70 },
-        created_at: daysAgo(15),
-      },
-      {
-        id: SEED_IDS.template2,
-        vacancy_id: SEED_IDS.job1,
-        status: "published",
-        questions: [
-          {
-            id: "icu_exp",
-            text: "Outline your hands-on experience with mechanical ventilator weaning and arterial line monitoring.",
-            answer_type: "long_text",
-            required: true,
-            max_score: 5,
-          },
-          {
-            id: "registration",
-            text: "Do you hold an active State Nursing Council registration?",
-            answer_type: "yes_no",
-            required: true,
-            max_score: 5,
-          },
-          {
-            id: "shifts",
-            text: "Are you able to work rotational ICU night shifts?",
-            answer_type: "yes_no",
-            required: true,
-            max_score: 5,
-          },
-        ],
-        rubric: { passing_score: 70 },
-        created_at: daysAgo(14),
-      },
-      {
-        id: SEED_IDS.template5,
-        vacancy_id: SEED_IDS.job5,
-        status: "published",
-        questions: [
-          {
-            id: "fhir_pipeline",
-            text: "Describe how you validate data quality and schema evolution in a Python/PostgreSQL clinical ETL pipeline.",
-            answer_type: "long_text",
-            required: true,
-            max_score: 10,
-          },
-          {
-            id: "fhir_experience",
-            text: "Have you worked directly with HL7 v2 or FHIR R4 resources in a production healthcare environment?",
-            answer_type: "yes_no",
-            required: true,
-            max_score: 5,
-          },
-          {
-            id: "postgres_years",
-            text: "How many years of hands-on PostgreSQL schema design and query optimization experience do you have?",
-            answer_type: "numeric",
-            required: true,
-            max_score: 5,
-          },
-        ],
-        rubric: { passing_score: 70 },
-        created_at: daysAgo(9),
-      },
-    ],
-    screenings: [
-      {
-        id: SEED_IDS.screening1,
-        application_id: SEED_IDS.app1,
-        template_id: SEED_IDS.template1,
-        status: "invited",
-        invited_at: daysAgo(4),
-        submitted_at: null,
-        questions: [
-          {
-            id: "experience",
-            text: "Describe your experience managing high-acuity emergency triage and stabilization.",
-            answer_type: "long_text",
-            required: true,
-            max_score: 5,
-          },
-          {
-            id: "acls",
-            text: "Do you hold an active ACLS certification?",
-            answer_type: "yes_no",
-            required: true,
-            max_score: 5,
-          },
-          {
-            id: "shifts",
-            text: "Are you available for rotational 24/7 emergency department shifts?",
-            answer_type: "yes_no",
-            required: true,
-            max_score: 5,
-          },
-        ],
-        answers: {},
-        evaluation: null,
-        hr_override: null,
-      },
-      {
-        id: SEED_IDS.screening2,
-        application_id: SEED_IDS.app2,
-        template_id: SEED_IDS.template2,
-        status: "needs_hr_review",
-        invited_at: daysAgo(4),
-        submitted_at: daysAgo(2),
-        questions: [
-          {
-            id: "icu_exp",
-            text: "Outline your hands-on experience with mechanical ventilator weaning and arterial line monitoring.",
-            answer_type: "long_text",
-            required: true,
-            max_score: 5,
-          },
-          {
-            id: "registration",
-            text: "Do you hold an active State Nursing Council registration?",
-            answer_type: "yes_no",
-            required: true,
-            max_score: 5,
-          },
-          {
-            id: "shifts",
-            text: "Are you able to work rotational ICU night shifts?",
-            answer_type: "yes_no",
-            required: true,
-            max_score: 5,
-          },
-        ],
-        answers: {
-          icu_exp:
-            "Managed 6-bed medical ICU bay for 4 years at Apollo Hospitals, performing daily spontaneous breathing trials, arterial line calibration, and sepsis bundle escalation.",
-          registration: "Yes",
-          shifts: "Yes",
-        },
-        evaluation: {
-          status: "needs_hr_review",
-          decision: "recommended_for_hr_review",
-          overall_score: 88,
-          answered_count: 3,
-          question_count: 3,
-          summary: "Candidate submitted detailed ventilator weaning experience and confirmed registration and shift availability. Final HR verification of council renewal date is advised.",
-          review_items: [
-            {
-              question_id: "icu_exp",
-              question: "Mechanical ventilator weaning and arterial line monitoring",
-              score: 4.5,
-              max_score: 5,
-              answer_preserved: true,
-              human_review_required: false,
-              reason: "Demonstrates 4 years of direct ICU ventilator weaning and arterial monitoring experience.",
-            },
-            {
-              question_id: "registration",
-              question: "Active State Nursing Council registration",
-              score: 4.0,
-              max_score: 5,
-              answer_preserved: true,
-              human_review_required: true,
-              reason: "Confirmed Yes by candidate; HR must verify registration renewal document.",
-            },
-            {
-              question_id: "shifts",
-              question: "Rotational ICU night shifts",
-              score: 5.0,
-              max_score: 5,
-              answer_preserved: true,
-              human_review_required: false,
-              reason: "Confirmed Yes for rotational 24/7 ICU shifts.",
-            },
-          ],
-        },
-        hr_override: null,
-      },
-      {
-        id: SEED_IDS.screeningA,
-        application_id: SEED_IDS.appA,
-        template_id: SEED_IDS.template5,
-        status: "completed",
-        invited_at: daysAgo(7),
-        submitted_at: daysAgo(5),
-        questions: [
-          {
-            id: "fhir_pipeline",
-            text: "Describe how you validate data quality and schema evolution in a Python/PostgreSQL clinical ETL pipeline.",
-            answer_type: "long_text",
-            required: true,
-            max_score: 10,
-          },
-          {
-            id: "fhir_experience",
-            text: "Have you worked directly with HL7 v2 or FHIR R4 resources in a production healthcare environment?",
-            answer_type: "yes_no",
-            required: true,
-            max_score: 5,
-          },
-          {
-            id: "postgres_years",
-            text: "How many years of hands-on PostgreSQL schema design and query optimization experience do you have?",
-            answer_type: "numeric",
-            required: true,
-            max_score: 5,
-          },
-        ],
-        answers: {
-          fhir_pipeline:
-            "We enforce Pydantic + Great Expectations schema checks at ingestion, version Alembic migrations for PostgreSQL, quarantine malformed FHIR bundles with dead-letter auditing, and run reconciliation row counts against EHR source extracts.",
-          fhir_experience: "yes",
-          postgres_years: "5",
-        },
-        evaluation: {
-          status: "completed",
-          score: 92,
-          overall_score: 92,
-          summary: "Strong clinical ETL governance, versioned PostgreSQL schema discipline, and verified FHIR R4 production experience.",
-          question_scores: [
-            { question_id: "fhir_pipeline", score: 9, max_score: 10, rationale: "Covers schema validation, quarantine, and reconciliation controls." },
-            { question_id: "fhir_experience", score: 5, max_score: 5, rationale: "Confirmed production HL7/FHIR experience." },
-            { question_id: "postgres_years", score: 5, max_score: 5, rationale: "5 years exceeds minimum requirement." },
-          ],
-        },
-        hr_override: null,
-      },
-      {
-        id: SEED_IDS.screeningB,
-        application_id: SEED_IDS.appB,
-        template_id: SEED_IDS.template5,
-        status: "in_progress",
-        invited_at: daysAgo(5),
-        submitted_at: null,
-        questions: [
-          {
-            id: "fhir_pipeline",
-            text: "Describe how you validate data quality and schema evolution in a Python/PostgreSQL clinical ETL pipeline.",
-            answer_type: "long_text",
-            required: true,
-            max_score: 10,
-          },
-          {
-            id: "fhir_experience",
-            text: "Have you worked directly with HL7 v2 or FHIR R4 resources in a production healthcare environment?",
-            answer_type: "yes_no",
-            required: true,
-            max_score: 5,
-          },
-          {
-            id: "postgres_years",
-            text: "How many years of hands-on PostgreSQL schema design and query optimization experience do you have?",
-            answer_type: "numeric",
-            required: true,
-            max_score: 5,
-          },
-        ],
-        answers: {
-          postgres_years: "3.5",
-        },
-        evaluation: null,
-        hr_override: null,
-      },
-    ],
-    interviews: [
-      {
-        id: SEED_IDS.interview1,
-        application_id: SEED_IDS.app1,
-        interview_round: "Clinical Panel Round 1",
-        scheduled_at: daysAhead(3),
-        duration_minutes: 45,
-        timezone: "Asia/Kolkata",
-        interview_mode: "online",
-        meeting_link: "https://meet.example.com/hros-clinical-panel",
-        location: null,
-        candidate_message: "Please keep your medical council registration certificate handy for verification.",
-        interview_status: "scheduled",
-        created_at: daysAgo(2),
-      },
-    ],
-    interviewReminders: [
-      {
-        id: crypto.randomUUID(),
-        interview_id: SEED_IDS.interview1,
-        application_id: SEED_IDS.app1,
-        reminder_type: "24h_before",
-        scheduled_for: new Date(new Date(daysAhead(3)).getTime() - 24 * 3600_000).toISOString(),
-        status: "scheduled",
-        idempotency_key: `${SEED_IDS.interview1}:24h_before:${daysAhead(3).slice(0, 16)}`,
-        created_at: daysAgo(2),
-      },
-      {
-        id: crypto.randomUUID(),
-        interview_id: SEED_IDS.interview1,
-        application_id: SEED_IDS.app1,
-        reminder_type: "1h_before",
-        scheduled_for: new Date(new Date(daysAhead(3)).getTime() - 1 * 3600_000).toISOString(),
-        status: "scheduled",
-        idempotency_key: `${SEED_IDS.interview1}:1h_before:${daysAhead(3).slice(0, 16)}`,
-        created_at: daysAgo(2),
-      },
-    ],
-    interviewHistory: [
-      {
-        id: crypto.randomUUID(),
-        interview_id: SEED_IDS.interview1,
-        application_id: SEED_IDS.app1,
-        event_type: "booked",
-        actor_name: "Ananya Sharma",
-        details: "Scheduled Clinical Panel Round 1 (Online, 45 mins).",
-        scheduled_at: daysAhead(3),
-        created_at: daysAgo(2),
-      },
-    ],
-    interviewFeedback: [
-      {
-        id: crypto.randomUUID(),
-        interview_id: SEED_IDS.interview1,
-        application_id: SEED_IDS.app1,
-        interviewer_name: "Ananya Sharma",
-        overall_rating: 5,
-        technical_score: 9,
-        communication_score: 9,
-        job_readiness_score: 9,
-        strengths: "Calm triage reasoning, strong ACLS & acute resuscitation protocol recall, clear multidisciplinary handoff structure.",
-        concerns: "Verify ATLS renewal timeline prior to final offer.",
-        recommendation: "hire",
-        detailed_notes: "Recommended for final medical director sign-off.",
-        submitted_at: daysAgo(1),
-      },
-    ],
-    interviewSlots: [
-      {
-        id: SEED_IDS.slot1,
-        application_id: SEED_IDS.app1,
-        interview_round: "Medical Director Follow-Up Round",
-        scheduled_at: daysAhead(5),
-        duration_minutes: 30,
-        timezone: "Asia/Kolkata",
-        interview_mode: "online",
-        meeting_link: "https://meet.example.com/hros-director-slot-1",
-        location: null,
-        candidate_message: "Please select the slot that works best for your follow-up discussion with our Medical Director.",
-        status: "available",
-        booked_interview_id: null,
-        created_at: daysAgo(1),
-      },
-      {
-        id: SEED_IDS.slot2,
-        application_id: SEED_IDS.app1,
-        interview_round: "Medical Director Follow-Up Round",
-        scheduled_at: daysAhead(6),
-        duration_minutes: 30,
-        timezone: "Asia/Kolkata",
-        interview_mode: "online",
-        meeting_link: "https://meet.example.com/hros-director-slot-2",
-        location: null,
-        candidate_message: "Please select the slot that works best for your follow-up discussion with our Medical Director.",
-        status: "available",
-        booked_interview_id: null,
-        created_at: daysAgo(1),
-      },
-      {
-        id: SEED_IDS.slot3,
-        application_id: SEED_IDS.appA,
-        interview_round: "Clinical Data Architecture Panel",
-        scheduled_at: daysAhead(4),
-        duration_minutes: 45,
-        timezone: "Asia/Kolkata",
-        interview_mode: "online",
-        meeting_link: "https://meet.example.com/hros-cde-panel-1",
-        location: null,
-        candidate_message: "Technical walkthrough of FHIR/PostgreSQL clinical ETL design.",
-        status: "available",
-        booked_interview_id: null,
-        created_at: daysAgo(1),
-      },
-    ],
-    auditLogs: [
-      {
-        id: crypto.randomUUID(),
-        entity_type: "profile",
-        entity_id: SEED_IDS.candidate1,
-        application_id: SEED_IDS.app1,
-        action: "hr_field_verified",
-        actor_name: "Ananya Sharma",
-        actor_role: "hr_manager",
-        reason: "Verified MBBS and MD qualifications against submitted resume.",
-        after_state: { field: "qualifications", source: "hr_verified" },
-        created_at: daysAgo(5),
-      },
-      {
-        id: crypto.randomUUID(),
-        entity_type: "interview",
-        entity_id: SEED_IDS.interview1,
-        application_id: SEED_IDS.app1,
-        action: "interview_booked",
-        actor_name: "Ananya Sharma",
-        actor_role: "hr_manager",
-        reason: "Initial clinical panel booked with automated 24h and 1h reminders.",
-        after_state: { round: "Clinical Panel Round 1", scheduled_at: daysAhead(3) },
-        created_at: daysAgo(2),
-      },
-    ],
-    skillsByCandidate: {
-      [SEED_IDS.candidate1]: [
-        {
-          display_name: "Emergency Triage",
-          evidence: [{ source: "Resume", excerpt: "Led emergency triage, cardiac resuscitation, and ICU stabilization." }],
-          verification_status: "verified",
-          verified_by: "Ananya Sharma",
-          verified_at: daysAgo(3),
-          source_count: 1,
-        },
-        {
-          display_name: "ACLS",
-          evidence: [{ source: "Resume", excerpt: "MBBS, MD (General Medicine), ACLS Certified" }],
-          verification_status: "unverified",
-          verified_by: null,
-          verified_at: null,
-          source_count: 1,
-        },
-        {
-          display_name: "Airway Management",
-          evidence: [{ source: "Resume", excerpt: "Emergency airway and trauma stabilization experience." }],
-          verification_status: "unverified",
-          verified_by: null,
-          verified_at: null,
-          source_count: 1,
-        },
-      ],
-      [SEED_IDS.candidate2]: [
-        {
-          display_name: "Ventilator Management",
-          evidence: [{ source: "Profile", excerpt: "ICU registered nurse skilled in ventilator management." }],
-          verification_status: "verified",
-          verified_by: "Ananya Sharma",
-          verified_at: daysAgo(1),
-          source_count: 1,
-        },
-      ],
-    },
-    hrNotes: [
-      {
-        id: crypto.randomUUID(),
-        candidate_id: SEED_IDS.candidate1,
-        action: "hr_note_added",
-        after_state: { note: "Strong emergency triage background; recommended for clinical panel round." },
-        reason: "Initial HR screening review",
-        created_at: daysAgo(3),
-      },
-    ],
-    faqs: [
-      {
-        id: crypto.randomUUID(),
-        question: "How do I apply for a hospital vacancy?",
-        answer: "Open Browse Jobs in your Candidate Workspace, review the qualification requirements, and select Apply Now on the role you want to pursue.",
-        category: "Applications",
-      },
-      {
-        id: crypto.randomUUID(),
-        question: "What resume file formats are supported?",
-        answer: "HROS accepts PDF and DOCX resumes up to 10 MB. Uploading your resume helps match your clinical qualifications and experience.",
-        category: "Resumes",
-      },
-      {
-        id: crypto.randomUUID(),
-        question: "How will I know when an interview is scheduled?",
-        answer: "Scheduled interviews appear immediately in the Interviews section of your dashboard with the date, time, mode, and meeting link or hospital location.",
-        category: "Interviews",
-      },
-      {
-        id: crypto.randomUUID(),
-        question: "Can I save my screening assessment before submitting?",
-        answer: "Yes. You can save draft responses at any time and submit once all required screening questions are complete.",
-        category: "Assessments",
-      },
-    ],
-    supportRequests: [
-      {
-        id: SEED_IDS.support1,
-        category: "applicant_management",
-        subject: "Verify ACLS certificate upload for Emergency RMO shortlist",
-        description: "Candidate Dr. Priya Nair is scheduled for panel review; please confirm credential verification checklist before interview.",
-        priority: "normal",
-        status: "in_progress",
-        requester_role: "recruiter",
-        requester_id: SEED_IDS.hrTeam2,
-        assigned_to: SEED_IDS.hrUser,
-        resolution_note: "Assigned to HR Manager for pre-interview credential check.",
-        created_at: daysAgo(2),
-        updated_at: daysAgo(1),
-        resolved_at: null,
-      },
-    ],
-    supportHistory: {
-      [SEED_IDS.support1]: [
-        {
-          action: "status_and_assignment_updated",
-          old_status: "open",
-          new_status: "in_progress",
-          old_assignee_name: null,
-          new_assignee_name: "Ananya Sharma",
-          changed_by_name: "Vikram Menon",
-          changed_by_role: "recruiter",
-          resolution_note_changed: true,
-          changed_at: daysAgo(1),
-        },
-      ],
-    },
-    notifications: [
-      {
-        id: SEED_IDS.notif1,
-        support_request_id: SEED_IDS.support1,
-        notification_type: "support_assigned",
-        title: "Support request assigned to you",
-        message: "Verify ACLS certificate upload for Emergency RMO shortlist",
-        is_read: false,
-        created_at: daysAgo(1),
-      },
-    ],
-    conversations: [
-      {
-        id: SEED_IDS.conv1,
-        user_id: SEED_IDS.candidate1,
-        title: "Emergency Medicine Opportunities",
-        created_at: daysAgo(2),
-        updated_at: daysAgo(2),
-        last_message_at: daysAgo(2),
-        is_pinned: false,
-        archived_at: null,
-        messages: [
-          {
-            id: crypto.randomUUID(),
-            role: "user",
-            content: "What published roles fit an emergency medicine physician?",
-            created_at: daysAgo(2),
-          },
-          {
-            id: crypto.randomUUID(),
-            role: "assistant",
-            content:
-              "**Recommended Published Vacancy**\n\n- **Resident Medical Officer (Emergency)** — Emergency Medicine (Full-time)\n- **Qualifications:** MBBS with valid medical council registration; ACLS/ATLS preferred.\n- **Experience Required:** 2-5 years in Emergency / Acute Care\n\nYou already have an active application for this role with status **Interview Scheduled**.",
-            created_at: daysAgo(2),
-          },
-        ],
-      },
-    ],
+    users: [],
+    jobs: [],
+    requirementVersions: [],
+    applications: [],
+    resumes: [],
+    templates: [],
+    screenings: [],
+    interviews: [],
+    interviewReminders: [],
+    interviewHistory: [],
+    interviewFeedback: [],
+    interviewSlots: [],
+    auditLogs: [],
+    skillsByCandidate: {},
+    hrNotes: [],
+    faqs: [],
+    supportRequests: [],
+    supportHistory: {},
+    notifications: [],
+    conversations: [],
     resetTokens: {},
   };
 }
 
 const globalForMock = globalThis as unknown as { __hrosMockStore?: MockStore };
 
-function loadPersistedCustomUsers(): MockUser[] {
+function loadPersistedStore(): MockStore {
+  const empty = createEmptyStore();
   try {
-    if (!fs.existsSync(MOCK_USERS_PERSIST_PATH)) return [];
-    const raw = fs.readFileSync(MOCK_USERS_PERSIST_PATH, "utf8");
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as MockUser[]) : [];
+    if (!fs.existsSync(STORE_PERSIST_PATH)) {
+      return empty;
+    }
+    const raw = fs.readFileSync(STORE_PERSIST_PATH, "utf8");
+    const parsed = JSON.parse(raw) as Partial<MockStore>;
+    if (!parsed || typeof parsed !== "object") {
+      return empty;
+    }
+    return {
+      ...empty,
+      ...parsed,
+      users: Array.isArray(parsed.users) ? parsed.users : [],
+      jobs: Array.isArray(parsed.jobs) ? parsed.jobs : [],
+      requirementVersions: Array.isArray(parsed.requirementVersions) ? parsed.requirementVersions : [],
+      applications: Array.isArray(parsed.applications) ? parsed.applications : [],
+      resumes: Array.isArray(parsed.resumes) ? parsed.resumes : [],
+      templates: Array.isArray(parsed.templates) ? parsed.templates : [],
+      screenings: Array.isArray(parsed.screenings) ? parsed.screenings : [],
+      interviews: Array.isArray(parsed.interviews) ? parsed.interviews : [],
+      interviewReminders: Array.isArray(parsed.interviewReminders) ? parsed.interviewReminders : [],
+      interviewHistory: Array.isArray(parsed.interviewHistory) ? parsed.interviewHistory : [],
+      interviewFeedback: Array.isArray(parsed.interviewFeedback) ? parsed.interviewFeedback : [],
+      interviewSlots: Array.isArray(parsed.interviewSlots) ? parsed.interviewSlots : [],
+      auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+      skillsByCandidate:
+        parsed.skillsByCandidate && typeof parsed.skillsByCandidate === "object"
+          ? parsed.skillsByCandidate
+          : {},
+      hrNotes: Array.isArray(parsed.hrNotes) ? parsed.hrNotes : [],
+      faqs: Array.isArray(parsed.faqs) ? parsed.faqs : [],
+      supportRequests: Array.isArray(parsed.supportRequests) ? parsed.supportRequests : [],
+      supportHistory:
+        parsed.supportHistory && typeof parsed.supportHistory === "object"
+          ? parsed.supportHistory
+          : {},
+      notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+      conversations: Array.isArray(parsed.conversations) ? parsed.conversations : [],
+      resetTokens:
+        parsed.resetTokens && typeof parsed.resetTokens === "object"
+          ? parsed.resetTokens
+          : {},
+    };
   } catch {
-    return [];
+    return empty;
   }
 }
 
-function savePersistedCustomUsers(users: MockUser[]): void {
+function savePersistedStore(store: MockStore): void {
   try {
-    const seedIds = new Set(Object.values(SEED_IDS));
-    const custom = users.filter((u) => !seedIds.has(u.id));
-    fs.writeFileSync(MOCK_USERS_PERSIST_PATH, JSON.stringify(custom), "utf8");
+    const dir = path.dirname(STORE_PERSIST_PATH);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    const tmpPath = `${STORE_PERSIST_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(store, null, 2), "utf8");
+    fs.renameSync(tmpPath, STORE_PERSIST_PATH);
   } catch {
     // Ignore filesystem errors in read-only runtimes.
   }
@@ -1773,17 +446,11 @@ function savePersistedCustomUsers(users: MockUser[]): void {
 
 export function getMockStore(): MockStore {
   if (!globalForMock.__hrosMockStore) {
-    const seeded = createSeedStore();
-    const persisted = loadPersistedCustomUsers();
-    for (const u of persisted) {
-      if (!seeded.users.some((existing) => existing.email.toLowerCase() === u.email.toLowerCase())) {
-        seeded.users.push(u);
-        if (u.role === "candidate" && !seeded.skillsByCandidate[u.id]) {
-          seeded.skillsByCandidate[u.id] = [];
-        }
-      }
+    const loaded = loadPersistedStore();
+    globalForMock.__hrosMockStore = loaded;
+    if (!fs.existsSync(STORE_PERSIST_PATH)) {
+      savePersistedStore(loaded);
     }
-    globalForMock.__hrosMockStore = seeded;
   }
   return globalForMock.__hrosMockStore;
 }
@@ -1859,28 +526,11 @@ export function resolveMockUser(token?: string | null): MockUser | null {
         if (claims.exp && Date.now() > claims.exp) {
           return null;
         }
-        let user =
+        const user =
           store.users.find((u) => u.id === claims.id) ??
           store.users.find(
             (u) => u.email.toLowerCase() === String(claims.email || "").toLowerCase()
           );
-        if (!user && claims.id && claims.email) {
-          user = {
-            id: claims.id,
-            email: claims.email,
-            password: "",
-            fullName: claims.fullName || claims.email,
-            phone: claims.phone || "",
-            role: claims.role || "candidate",
-            department: claims.department || undefined,
-            jobTitle: claims.jobTitle || undefined,
-            createdAt: new Date().toISOString(),
-          };
-          store.users.push(user);
-          if (user.role === "candidate" && !store.skillsByCandidate[user.id]) {
-            store.skillsByCandidate[user.id] = [];
-          }
-        }
         return user ?? null;
       } catch {
         return null;
@@ -2588,12 +1238,12 @@ export async function handleMockAuthRegister(body: {
   if (normalizedRole === "candidate") {
     store.skillsByCandidate[newUser.id] = [];
   }
-  savePersistedCustomUsers(store.users);
+  savePersistedStore(store);
   return {
     status: 201,
     data: {
       success: true,
-      message: `${normalizedRole === "admin" ? "Admin" : "Candidate"} account created successfully.`,
+      message: `${normalizedRole === "admin" ? "Admin / HR" : "Candidate"} account created successfully.`,
       user: {
         id: newUser.id,
         email: newUser.email,
@@ -2610,6 +1260,7 @@ export async function handleMockForgotPassword(email: string): Promise<{ status:
   if (user) {
     const token = crypto.randomUUID();
     store.resetTokens[token] = user.id;
+    savePersistedStore(store);
   }
   return {
     status: 200,
@@ -2629,7 +1280,7 @@ export async function handleMockResetPassword(token: string, password: string): 
   }
   user.password = password;
   delete store.resetTokens[token];
-  savePersistedCustomUsers(store.users);
+  savePersistedStore(store);
   return { status: 200, data: { success: true, message: "Password updated successfully." } };
 }
 
@@ -2639,6 +1290,21 @@ export async function handleMockApiRequest(
   token: string,
 ): Promise<Response> {
   const store = getMockStore();
+  const method = (init.method || "GET").toUpperCase();
+  const response = await dispatchMockApiRequest(store, path, init, token, method);
+  if (method !== "GET" && response.status < 500) {
+    savePersistedStore(store);
+  }
+  return response;
+}
+
+async function dispatchMockApiRequest(
+  store: MockStore,
+  path: string,
+  init: RequestInit,
+  token: string,
+  method: string,
+): Promise<Response> {
   const user = resolveMockUser(token);
   if (!user) {
     return json({ success: false, detail: "Invalid or expired session.", error: "Authentication required." }, 401);
@@ -2647,7 +1313,6 @@ export async function handleMockApiRequest(
   const normalized = path.startsWith("/") ? path : `/${path}`;
   const url = new URL(`http://mock.local${normalized}`);
   const pathname = url.pathname;
-  const method = (init.method || "GET").toUpperCase();
 
   let body: Record<string, unknown> = {};
   if (typeof init.body === "string" && init.body.trim()) {

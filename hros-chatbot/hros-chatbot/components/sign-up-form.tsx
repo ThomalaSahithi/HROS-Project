@@ -142,7 +142,7 @@ export function SignUpForm({
       {/* Top-right modal close icon */}
       <div className="flex items-center justify-between px-6 pt-4">
         <span className="text-xs font-semibold uppercase tracking-wider text-blue-600">
-          {roleTab === "admin" ? "Admin Registration" : "Candidate Registration"}
+          {roleTab === "admin" ? "Admin / HR Registration" : "Candidate Registration"}
         </span>
         <Link
           href="/"
@@ -183,7 +183,7 @@ export function SignUpForm({
               : "border-transparent text-slate-600 hover:text-blue-600"
           )}
         >
-          Admin
+          Admin / HR
         </button>
       </div>
 
@@ -409,7 +409,7 @@ export function SignUpForm({
             {isLoading
               ? "Creating account..."
               : roleTab === "admin"
-                ? "Register as Admin"
+                ? "Register as Admin / HR"
                 : "Register as Candidate"}
           </button>
 

@@ -185,7 +185,7 @@ export function LoginForm({
               : "border-transparent text-slate-600 hover:text-blue-600"
           )}
         >
-          Admin
+          Admin / HR
         </button>
       </div>
 
