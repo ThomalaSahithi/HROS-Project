@@ -1,0 +1,533 @@
+{
+  "name": "WF-08: context-aware HROS AI Agent updates",
+  "nodes": [
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-5-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        704,
+        384
+      ],
+      "id": "694657b8-492a-4554-a0f1-985fdaedd867",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": null,
+          "name": "",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.sessionId }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        800,
+        400
+      ],
+      "id": "0386fdc6-8116-4b5f-ac87-96efd83392ee",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "description": "\nUse this tool whenever a user asks about\navailable jobs, published vacancies,\njob openings, or hospital recruitment positions.\n\nThis workflow retrieves published job vacancies\nfrom the HROS database.\n\nUse the returned records to answer questions\nabout job titles, departments, qualifications,\nexperience requirements and employment type.\n\nOnly report information present in the returned\nrecords.\n\nNever invent vacancies or claim that a job is\navailable unless it appears in the returned data.\n\nIf no relevant vacancy exists, clearly state that\nno matching published vacancy was found.\n",
+        "workflowId": {
+          "__rl": true,
+          "value": "FysBKsCnqtyuEKP1",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/FysBKsCnqtyuEKP1",
+          "cachedResultName": "Published Jobs AI Tool"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        384
+      ],
+      "id": "7ab86266-d7e7-4092-b6f7-d9ab076e4311",
+      "name": "Call 'Published Jobs AI Tool'"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "6b01d30e-e75c-4a34-a186-f7fd934c0dd6",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        -208,
+        0
+      ],
+      "id": "83cd2d10-b618-4b01-914b-95b3750a7ed6",
+      "name": "Webhook",
+      "webhookId": "6b01d30e-e75c-4a34-a186-f7fd934c0dd6",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0IznqCoIQ35xDlD1",
+          "name": "HROS Next.js Webhook Secret"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cd30cc75-fa14-4c58-b04a-fb6451a74640",
+              "name": "=chatInput",
+              "value": "={{ $json.body.message }}",
+              "type": "string"
+            },
+            {
+              "id": "befa0328-7333-4b36-8c18-cdb6f022ba46",
+              "name": "=sessionId",
+              "value": "={{ $json.body.sessionId }}",
+              "type": "string"
+            },
+            {
+              "id": "024b9afa-67a9-48fd-8067-b27d3218b9e4",
+              "name": "=userRole",
+              "value": "={{ $json.body.userContext.role }}",
+              "type": "string"
+            },
+            {
+              "id": "4423cde2-e171-408f-b103-deeacf6b3140",
+              "name": "=hospitalId",
+              "value": "={{ $json.body.userContext.hospitalId || \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "2d4e007c-a451-42b8-8e41-56466ef1c767",
+              "name": "=accessToken",
+              "value": "={{ $json.body.accessToken }}",
+              "type": "string"
+            },
+            {
+              "id": "cf22e95a-8a6e-4492-89da-075280c6e601",
+              "name": "=hrSummary",
+              "value": "={{ $json.body.hrSummary }}",
+              "type": "string"
+            },
+            {
+              "id": "4a198dca-a14e-4a3c-9443-2efd10975471",
+              "name": "=hrSummaryAvailable",
+              "value": "={{ $json.body.hrSummaryAvailable }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        -16,
+        0
+      ],
+      "id": "42dbb017-e1f3-4fc2-908a-d653ca6b1ace",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"reply\": $json.output } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1120,
+        32
+      ],
+      "id": "ae941b23-be10-4f9f-b4a4-31cab5340929",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "2ef4ab4a-d2fb-467c-8bc5-6629436886f3",
+              "leftValue": "={{ $json.isHrUser }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        368,
+        32
+      ],
+      "id": "dd654456-1292-40c3-92d9-6f756a0b5bf9",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "description": "\nUse this tool whenever a user asks about\navailable jobs, published vacancies,\njob openings, or hospital recruitment positions.\n\nThis workflow retrieves published job vacancies\nfrom the HROS database.\n\nUse the returned records to answer questions\nabout job titles, departments, qualifications,\nexperience requirements and employment type.\n\nOnly report information present in the returned\nrecords.\n\nNever invent vacancies or claim that a job is\navailable unless it appears in the returned data.\n\nIf no relevant vacancy exists, clearly state that\nno matching published vacancy was found.\n",
+        "workflowId": {
+          "__rl": true,
+          "value": "FysBKsCnqtyuEKP1",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/FysBKsCnqtyuEKP1",
+          "cachedResultName": "Published Jobs AI Tool"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        832,
+        0
+      ],
+      "id": "5b5bbfcb-7408-473c-b862-b167f25a2513",
+      "name": "Call 'Published Jobs AI Tool'1"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.sessionId }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        736,
+        -16
+      ],
+      "id": "67fb8381-1d44-49aa-b4b0-e4ce6b25181b",
+      "name": "Simple Memory1"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-5-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        640,
+        0
+      ],
+      "id": "d1efea28-b80a-449d-92b4-ac05be1aa6dc",
+      "name": "OpenAI Chat Model1",
+      "credentials": {
+        "openAiApi": {
+          "id": null,
+          "name": "",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "={{ $json.roleInstructions }}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        672,
+        -144
+      ],
+      "id": "6985835b-9ecd-46e3-97e7-4993a92cf614",
+      "name": "HROS HR AI Agent"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "={{ $json.roleInstructions }}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        704,
+        208
+      ],
+      "id": "52f896f0-a307-4430-89fa-3f6eecccbc68",
+      "name": "HROS Candidate AI Agent"
+    },
+    {
+      "parameters": {
+        "description": "\nRetrieve verified recruitment application statistics\nfor the authenticated HR user's own hospital.\n\nUse this tool when an HR user asks:\n- How many applications have we received?\n- How many applications are pending review?\n- How many candidates are shortlisted?\n- How many candidates are selected or rejected?\n- How many applications are there for each job?\n- Show recruitment application statistics.\n\nThe workflow derives the hospital from the\nauthenticated Supabase user token.\n\nDo not request a hospital ID from the AI model.\nDo not calculate statistics yourself.\nUse the actual returned database values.\n\nThis tool is intended exclusively for HR users.\n",
+        "workflowId": {
+          "__rl": true,
+          "value": "rMHNITrXwnDD6JTe",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/rMHNITrXwnDD6JTe",
+          "cachedResultName": "WF-09 - HR Application Summary"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "accessToken": "={{ $('Build Role Instructions').first().json.accessToken }}"
+          },
+          "matchingColumns": [
+            "accessToken"
+          ],
+          "schema": [
+            {
+              "id": "accessToken",
+              "displayName": "accessToken",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        912,
+        0
+      ],
+      "id": "0668abe2-2f0a-43bc-be75-55f1fddd6d33",
+      "name": "Call 'WF-09 - HR Application Summary'"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\n\nreturn items.map((item) => {\n\n  const role = String(\n    item.json.userRole ?? \"\"\n  ).trim().toLowerCase();\n\n  const isHrUser = [\n  \"hr_manager\",\n  \"recruiter\",\n  \"admin\"\n].includes(role);\n\n  const summary = item.json.hrSummary;\n\n  const summaryAvailable =\n    (\n      item.json.hrSummaryAvailable === true ||\n      item.json.hrSummaryAvailable === \"true\"\n    ) &&\n    summary !== null &&\n    summary !== undefined;\n\n  let roleInstructions = \"\";\n\n  // =================================\n  // CANDIDATE ASSISTANT\n  // =================================\n\n  if (role === \"candidate\") {\n\n    roleInstructions = `\nYou are the HROS Candidate Recruitment Assistant.\n\nYou assist healthcare job applicants.\n\nYOUR RESPONSIBILITIES:\n\n- Search published hospital vacancies.\n- Explain job qualifications.\n- Explain application procedures.\n- Explain recruitment stages.\n- Help candidates understand HROS.\n\nAVAILABLE DATA:\n\nYou can access published job vacancy information\nthrough the search_published_jobs tool.\n\nSECURITY:\n\n- Never reveal HR recruitment analytics.\n- Never reveal other candidates' information.\n- Never invent vacancies or application statuses.\n- Only provide information authorized for candidates.\n\nPERSONAL APPLICATION TRACKING:\n\nPersonal application tracking is not yet connected\nto this chatbot.\n\nExplain this limitation honestly when asked.\n`;\n\n  }\n\n  // =================================\n  // HR RECRUITMENT ASSISTANT\n  // =================================\n\n  else if (\n    [\"hr_manager\", \"recruiter\", \"admin\"].includes(role)\n  ) {\n\n    roleInstructions = `\nYou are the HROS HR Recruitment Operations Assistant.\n\nYou assist authorized hospital HR managers\nand recruiters.\n\nYOUR RESPONSIBILITIES:\n\n- Assist with hospital recruitment operations.\n- Explain recruitment workflows.\n- Search published job vacancies.\n- Analyse application statistics.\n- Explain recruitment stages.\n- Help HR understand candidate screening.\n- Provide recruitment reporting assistance.\n\n\nADDITIONAL HR RESPONSE RULES:\n\n1. Never display internal database UUIDs,\n   job IDs or technical identifiers.\n\n2. Display job titles and departments instead.\n\n3. Do not claim that you can list candidate names,\n   candidate contact details or personal application\n   records unless the authorized candidate search\n   tool returns that information.\n\n4. Do not claim that you can schedule interviews\n   until an interview scheduling tool is connected.\n\n5. For application summary questions, display:\n   - Total applications\n   - Pending review\n   - Shortlisted\n   - Interview scheduled\n   - Selected\n   - Rejected\n\n6. Clearly distinguish aggregate statistics\n   from individual candidate information.\n\n\nAVAILABLE DATA:\n\nYou can access published vacancies.\n\nYou may also receive verified HR application\nstatistics from the authenticated HROS database.\n\nWhen verified HR summary data is supplied,\nyou MUST use it to answer analytics questions.\n\nNEVER:\n\n- Invent application counts.\n- Fabricate recruitment statistics.\n- Pretend to retrieve information that is absent.\n- Reveal other hospitals' information.\n- Make hiring decisions independently.\n\nCOMMUNICATION STYLE:\n\nUse professional HR terminology.\nGive clear, structured and business-oriented answers.\nFocus on hospital recruitment operations.\n`;\n\n    // Add actual database statistics\n    if (summaryAvailable) {\n\n      roleInstructions += `\n\nVERIFIED HR DATABASE STATISTICS:\n\nThe following data was retrieved from the\nauthenticated user's hospital database.\n\n${JSON.stringify(summary, null, 2)}\n\nUSE THESE ACTUAL VALUES WHEN HR ASKS ABOUT:\n\n- Total applications.\n- Pending applications.\n- Submitted applications.\n- Shortlisted candidates.\n- Scheduled interviews.\n- Selected candidates.\n- Rejected candidates.\n- Application counts by job.\n\nExplain the figures clearly.\n\nDo not invent numbers.\nDo not describe these figures as estimates.\nUse the actual returned database values.\n`;\n\n    } else {\n\n      roleInstructions += `\n\nHR ANALYTICS AVAILABILITY:\n\nThe authenticated HR summary was not available\nfor this request.\n\nDo not invent application statistics.\n\nExplain that the recruitment analytics service\ncould not retrieve its current data.\n`;\n\n    }\n\n  }\n\n  // =================================\n  // UNKNOWN USER ROLE\n  // =================================\n\n  else {\n\n    roleInstructions = `\nYou are the HROS General Recruitment Assistant.\n\nThe user's role could not be verified.\n\nProvide general recruitment information only.\n\nDo not disclose HR analytics, candidate records\nor confidential recruitment information.\n`;\n\n  }\n\n  return {\n  json: {\n    ...item.json,\n    userRole: role,\n    isHrUser: isHrUser,\n    roleInstructions,\n    hrSummaryAvailable: summaryAvailable\n  }\n};\n\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        32
+      ],
+      "id": "8a0abb03-48ca-4318-87b1-53b572dccb39",
+      "name": "Build Role Instructions"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "HROS Candidate AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "HROS Candidate AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'Published Jobs AI Tool'": {
+      "ai_tool": [
+        [
+          {
+            "node": "HROS Candidate AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Build Role Instructions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "HROS HR AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HROS Candidate AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'Published Jobs AI Tool'1": {
+      "ai_tool": [
+        [
+          {
+            "node": "HROS HR AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory1": {
+      "ai_memory": [
+        [
+          {
+            "node": "HROS HR AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "HROS HR AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HROS HR AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HROS Candidate AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'WF-09 - HR Application Summary'": {
+      "ai_tool": [
+        [
+          {
+            "node": "HROS HR AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Role Instructions": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "5c26c091-32fd-4d82-8e3e-288ae848ec67",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "23dd1e7bcf8fe7402c4503b03f2525ac4e2eb9f1b6b62ffcd4f8695c63ddf395"
+  },
+  "nodeGroups": [],
+  "id": "4D5syHpDnfNcwqLz",
+  "tags": []
+}

@@ -1,0 +1,7 @@
+-- Add persistent pin state to each user's HROS chat conversations.
+ALTER TABLE public.hros_chat_conversations
+ADD COLUMN IF NOT EXISTS is_pinned boolean NOT NULL DEFAULT false;
+
+-- Helps load a user's pinned conversations efficiently.
+CREATE INDEX IF NOT EXISTS hros_chat_conversations_user_pinned_idx
+ON public.hros_chat_conversations (user_id, is_pinned DESC);

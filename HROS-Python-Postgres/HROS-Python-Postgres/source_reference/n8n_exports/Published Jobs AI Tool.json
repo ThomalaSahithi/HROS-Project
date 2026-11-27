@@ -1,0 +1,66 @@
+{
+  "name": "Published Jobs AI Tool",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "3de4e21d-409d-41d8-b2ad-abcaf986093e",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "url": "https://ojzlefrtppdnccbdyxvz.supabase.co/rest/v1/jobs?select=id,title,department,description,qualifications,experience_required,employment_type,application_deadline,hospital_id,status&status=eq.published&order=created_at.desc&limit=50",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "85bf88de-4262-4a79-b163-9277052fe247",
+      "name": "HTTP Request",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "9Ls1tbZ3b4CBTSCj",
+          "name": "Header Auth account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "461e3ef6-fbe8-4cfc-9839-e9ed57a71e36",
+  "meta": {
+    "instanceId": "23dd1e7bcf8fe7402c4503b03f2525ac4e2eb9f1b6b62ffcd4f8695c63ddf395"
+  },
+  "nodeGroups": [],
+  "id": "FysBKsCnqtyuEKP1",
+  "tags": []
+}

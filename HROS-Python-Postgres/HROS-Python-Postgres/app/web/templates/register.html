@@ -1,0 +1,282 @@
+﻿{% extends 'base.html' %}
+{% block extra_head %}
+<style>
+.auth-card { max-width: 500px; margin: 30px auto; background: #fff; border-radius: 16px; box-shadow: 0 8px 40px rgba(0,0,0,.1); overflow: hidden; }
+.auth-header { background: linear-gradient(135deg, #142f3d, #1e4a5e); padding: 24px 32px; color: #fff; }
+.auth-header h1 { margin: 0; font-size: 20px; font-weight: 700; }
+.auth-header p { margin: 4px 0 0; font-size: 13px; opacity: .85; }
+.auth-body { padding: 28px 32px 32px; }
+.auth-field { margin-bottom: 16px; }
+.auth-field label { display: block; font-size: 13px; font-weight: 600; color: #2d3748; margin-bottom: 5px; }
+.auth-field label .req { color: #142f3d; }
+.auth-field input { width: 100%; padding: 10px 14px; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 14px; transition: border-color .2s; box-sizing: border-box; }
+.auth-field input:focus { border-color: #142f3d; outline: none; box-shadow: 0 0 0 3px rgba(20,47,61,.1); }
+.auth-field .hint { font-size: 11px; color: #a0aec0; margin-top: 3px; }
+.password-wrap { position: relative; }
+.password-wrap input { padding-right: 42px; }
+.toggle-pwd { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; font-size: 18px; color: #a0aec0; padding: 4px; }
+.toggle-pwd:hover { color: #4a5568; }
+.captcha-row { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; }
+.captcha-display { background: linear-gradient(135deg, #f7fafc, #edf2f7); padding: 10px 20px; border-radius: 8px; font-family: 'Courier New', monospace; font-size: 20px; font-weight: 700; letter-spacing: 6px; color: #2d3748; border: 1px solid #e2e8f0; user-select: none; }
+.captcha-refresh { background: none; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px; cursor: pointer; color: #718096; font-size: 13px; display: flex; align-items: center; gap: 4px; }
+.captcha-refresh:hover { border-color: #142f3d; color: #142f3d; }
+.otp-section { background: #f7fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+.otp-section h3 { margin: 0 0 8px; font-size: 14px; color: #2d3748; }
+.otp-row { display: flex; gap: 8px; align-items: center; }
+.otp-row input { flex: 1; }
+.otp-btn { padding: 10px 18px; background: #4a5568; color: #fff; border: none; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.otp-btn:hover { background: #2d3748; }
+.otp-btn:disabled { opacity: .5; cursor: not-allowed; }
+.otp-status { font-size: 12px; margin-top: 6px; }
+.otp-status.success { color: #276749; }
+.otp-status.error { color: #142f3d; }
+.auth-btn { width: 100%; padding: 12px; background: linear-gradient(135deg, #142f3d, #1e4a5e); color: #fff; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer; transition: all .2s; }
+.auth-btn:hover { background: linear-gradient(135deg, #0e2330, #142f3d); }
+.auth-btn:disabled { opacity: .5; cursor: not-allowed; }
+.auth-link { text-align: center; margin-top: 20px; font-size: 13px; color: #718096; }
+.auth-link a { color: #142f3d; font-weight: 600; text-decoration: none; }
+.auth-link a:hover { text-decoration: underline; }
+.alert { background: #ebf8ff; border: 1px solid #bee3f8; color: #142f3d; padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 16px; }
+.step-indicator { display: flex; gap: 0; margin-bottom: 24px; }
+.step { flex: 1; text-align: center; padding: 10px; font-size: 12px; font-weight: 600; color: #a0aec0; border-bottom: 3px solid #e2e8f0; transition: all .2s; }
+.step.active { color: #142f3d; border-bottom-color: #142f3d; }
+.step.done { color: #276749; border-bottom-color: #38a169; }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="auth-card">
+    <div class="auth-header">
+        <h1>🏥 Create Your HROS Account</h1>
+        <p>Register to browse vacancies and track your applications.</p>
+    </div>
+    <div class="auth-body">
+        <div class="step-indicator">
+            <div class="step active" id="step1-ind">① Details</div>
+            <div class="step" id="step2-ind">② Verify</div>
+            <div class="step" id="step3-ind">③ Done</div>
+        </div>
+
+        {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+
+        <!-- Step 1: Registration form -->
+        <div id="step1">
+            <div class="auth-field">
+                <label>Full Name <span class="req">*</span></label>
+                <input id="reg-name" type="text" required placeholder="Enter your full name">
+            </div>
+            <div class="auth-field">
+                <label>Email Address <span class="req">*</span></label>
+                <input id="reg-email" type="email" required placeholder="Enter your email">
+            </div>
+            <div class="auth-field">
+                <label>Phone Number <span class="req">*</span></label>
+                <input id="reg-phone" type="tel" required placeholder="e.g. 9876543210" minlength="7" maxlength="15">
+                <div class="hint">Used for OTP verification and interview notifications</div>
+            </div>
+            <div class="auth-field">
+                <label>Password <span class="req">*</span> <span class="hint">(minimum 12 characters)</span></label>
+                <div class="password-wrap">
+                    <input id="reg-password" type="password" required placeholder="Create a strong password" minlength="12">
+                    <button type="button" class="toggle-pwd" onclick="togglePassword(this)">👁</button>
+                </div>
+            </div>
+            <div class="auth-field">
+                <label>Confirm Password <span class="req">*</span></label>
+                <div class="password-wrap">
+                    <input id="reg-confirm" type="password" required placeholder="Re-enter your password" minlength="12">
+                    <button type="button" class="toggle-pwd" onclick="togglePassword(this)">👁</button>
+                </div>
+            </div>
+
+            <input type="hidden" id="captcha-token" value="{{ captcha_token }}">
+            <div class="captcha-row">
+                <div class="captcha-display" id="captcha-text">{{ captcha_text }}</div>
+                <button type="button" class="captcha-refresh" onclick="refreshCaptcha()">🔄 Refresh</button>
+            </div>
+            <div class="auth-field">
+                <label>Captcha <span class="req">*</span></label>
+                <input id="reg-captcha" type="text" required placeholder="Enter the captcha shown above" autocomplete="off" maxlength="10">
+            </div>
+
+            <button type="button" class="auth-btn" onclick="sendOtp()">Send OTP & Continue →</button>
+        </div>
+
+        <!-- Step 2: OTP Verification -->
+        <div id="step2" style="display:none;">
+            <div class="otp-section">
+                <h3>📱 Verification Code</h3>
+                <p style="font-size:13px;color:#718096;margin:0 0 12px;">We've sent a verification code to your email/phone. Enter it below.</p>
+                <div class="otp-row">
+                    <input id="otp-input" type="text" placeholder="Enter 6-digit OTP" maxlength="6" pattern="[0-9]{6}" style="font-size:18px;letter-spacing:8px;text-align:center;font-weight:700;">
+                    <button type="button" class="otp-btn" onclick="verifyAndRegister()">Verify & Register</button>
+                </div>
+                <div id="otp-status" class="otp-status"></div>
+                <div style="margin-top:12px;display:flex;gap:8px;">
+                    <button type="button" class="otp-btn" style="background:#718096;font-size:11px;padding:6px 12px;" id="resend-btn" disabled onclick="resendOtp()">Resend OTP (<span id="resend-timer">60</span>s)</button>
+                    <button type="button" class="otp-btn" style="background:transparent;color:#718096;border:1px solid #e2e8f0;font-size:11px;padding:6px 12px;" onclick="goBack()">← Back</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="auth-link">
+            Already registered? <a href="/login">Sign In</a>
+        </div>
+    </div>
+</section>
+
+<script>
+let otpSessionId = null;
+let resendCountdown = null;
+
+function togglePassword(btn) {
+    const input = btn.previousElementSibling;
+    input.type = input.type === 'password' ? 'text' : 'password';
+    btn.textContent = input.type === 'password' ? '👁' : '🙈';
+}
+
+async function refreshCaptcha() {
+    try {
+        const r = await fetch('/api/v1/auth/captcha/refresh');
+        const d = await r.json();
+        document.getElementById('captcha-text').textContent = d.text;
+        document.getElementById('captcha-token').value = d.token;
+    } catch(e) {}
+}
+
+function validate() {
+    const name = document.getElementById('reg-name').value.trim();
+    const email = document.getElementById('reg-email').value.trim();
+    const phone = document.getElementById('reg-phone').value.trim();
+    const pwd = document.getElementById('reg-password').value;
+    const confirm = document.getElementById('reg-confirm').value;
+    const captcha = document.getElementById('reg-captcha').value.trim();
+
+    if (!name || name.length < 2) { alert('Please enter your full name.'); return false; }
+    if (!email || !email.includes('@')) { alert('Please enter a valid email.'); return false; }
+    if (!phone || phone.length < 7) { alert('Please enter a valid phone number.'); return false; }
+    if (pwd.length < 12) { alert('Password must be at least 12 characters.'); return false; }
+    if (pwd !== confirm) { alert('Passwords do not match.'); return false; }
+    if (!captcha) { alert('Please enter the captcha.'); return false; }
+    return true;
+}
+
+async function sendOtp() {
+    if (!validate()) return;
+    const captchaToken = document.getElementById('captcha-token').value;
+    const captchaInput = document.getElementById('reg-captcha').value;
+    const email = document.getElementById('reg-email').value.trim();
+    const phone = document.getElementById('reg-phone').value.trim();
+
+    try {
+        // Validate captcha first
+        const cr = await fetch('/api/v1/auth/captcha/validate', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({token: captchaToken, answer: captchaInput}),
+        });
+        const cd = await cr.json();
+        if (!cd.valid) { alert('Invalid captcha. Please try again.'); refreshCaptcha(); return; }
+
+        // Check if email already exists
+        const er = await fetch('/api/v1/auth/check-email', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({email}),
+        });
+        const ed = await er.json();
+        if (ed.exists) { alert('An account with this email already exists.'); return; }
+
+        // Send OTP
+        const or_ = await fetch('/api/v1/auth/send-otp', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({phone, email}),
+        });
+        const od = await or_.json();
+        otpSessionId = od.session_id;
+
+        // Show step 2
+        document.getElementById('step1').style.display = 'none';
+        document.getElementById('step2').style.display = 'block';
+        document.getElementById('step1-ind').classList.replace('active', 'done');
+        document.getElementById('step2-ind').classList.add('active');
+        document.getElementById('otp-status').textContent = `Code sent via ${od.channel}. Check your ${od.channel === 'sms' ? 'phone' : 'email'}.`;
+        document.getElementById('otp-status').className = 'otp-status success';
+
+        startResendTimer();
+    } catch(e) {
+        alert('Error: ' + e.message);
+    }
+}
+
+async function verifyAndRegister() {
+    const otp = document.getElementById('otp-input').value.trim();
+    if (!otp || otp.length < 4) { alert('Please enter the OTP.'); return; }
+
+    try {
+        const r = await fetch('/api/v1/auth/verify-and-register', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                session_id: otpSessionId,
+                otp: otp,
+                full_name: document.getElementById('reg-name').value.trim(),
+                email: document.getElementById('reg-email').value.trim(),
+                phone: document.getElementById('reg-phone').value.trim(),
+                password: document.getElementById('reg-password').value,
+            }),
+        });
+        const d = await r.json();
+        if (!r.ok) {
+            document.getElementById('otp-status').textContent = d.detail || 'Verification failed.';
+            document.getElementById('otp-status').className = 'otp-status error';
+            return;
+        }
+        document.getElementById('step2-ind').classList.replace('active', 'done');
+        document.getElementById('step3-ind').classList.add('done');
+        window.location.href = '/login?registered=1';
+    } catch(e) {
+        document.getElementById('otp-status').textContent = 'Error: ' + e.message;
+        document.getElementById('otp-status').className = 'otp-status error';
+    }
+}
+
+function startResendTimer() {
+    let seconds = 60;
+    const btn = document.getElementById('resend-btn');
+    const timer = document.getElementById('resend-timer');
+    btn.disabled = true;
+    clearInterval(resendCountdown);
+    resendCountdown = setInterval(() => {
+        seconds--;
+        timer.textContent = seconds;
+        if (seconds <= 0) { clearInterval(resendCountdown); btn.disabled = false; btn.textContent = 'Resend OTP'; }
+    }, 1000);
+}
+
+async function resendOtp() {
+    const email = document.getElementById('reg-email').value.trim();
+    const phone = document.getElementById('reg-phone').value.trim();
+    try {
+        const r = await fetch('/api/v1/auth/send-otp', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({phone, email}),
+        });
+        const d = await r.json();
+        otpSessionId = d.session_id;
+        document.getElementById('otp-status').textContent = 'New OTP sent!';
+        document.getElementById('otp-status').className = 'otp-status success';
+        startResendTimer();
+    } catch(e) {}
+}
+
+function goBack() {
+    document.getElementById('step1').style.display = 'block';
+    document.getElementById('step2').style.display = 'none';
+    document.getElementById('step1-ind').classList.replace('done', 'active');
+    document.getElementById('step2-ind').classList.remove('active');
+}
+</script>
+{% endblock %}

@@ -1,0 +1,184 @@
+
+CREATE OR REPLACE FUNCTION public.hros_hr_application_summary()
+RETURNS JSONB
+LANGUAGE PLPGSQL
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+    v_user_id UUID;
+    v_role TEXT;
+    v_hospital_id UUID;
+    v_result JSONB;
+
+BEGIN
+
+    -- 1. Identify the authenticated user
+    v_user_id := (SELECT auth.uid());
+
+    IF v_user_id IS NULL THEN
+        RAISE EXCEPTION 'Authentication required';
+    END IF;
+
+
+    -- 2. Retrieve the user's actual database role
+    SELECT role, hospital_id
+    INTO v_role, v_hospital_id
+    FROM public.profiles
+    WHERE user_id = v_user_id;
+
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'User profile not found';
+    END IF;
+
+
+    -- 3. HR authorization check
+    IF LOWER(COALESCE(v_role, '')) NOT IN (
+        'hr_manager',
+        'recruiter',
+        'admin'
+    ) THEN
+        RAISE EXCEPTION 'HR access required';
+    END IF;
+
+
+    -- 4. Verify hospital assignment
+    IF v_hospital_id IS NULL THEN
+        RAISE EXCEPTION 'Hospital not assigned';
+    END IF;
+
+
+    -- 5. Generate application statistics
+    SELECT jsonb_build_object(
+
+        'total_applications',
+        COUNT(a.id),
+
+        'submitted',
+        COUNT(a.id) FILTER (
+            WHERE a.status = 'submitted'
+        ),
+
+        'under_review',
+        COUNT(a.id) FILTER (
+            WHERE a.status = 'under_review'
+        ),
+
+        'pending_review',
+        COUNT(a.id) FILTER (
+            WHERE a.status IN ('submitted', 'under_review')
+        ),
+
+        'shortlisted',
+        COUNT(a.id) FILTER (
+            WHERE a.status = 'shortlisted'
+        ),
+
+        'interview_scheduled',
+        COUNT(a.id) FILTER (
+            WHERE a.status = 'interview_scheduled'
+        ),
+
+        'selected',
+        COUNT(a.id) FILTER (
+            WHERE a.status = 'selected'
+        ),
+
+        'rejected',
+        COUNT(a.id) FILTER (
+            WHERE a.status = 'rejected'
+        ),
+
+        'withdrawn',
+        COUNT(a.id) FILTER (
+            WHERE a.status = 'withdrawn'
+        ),
+
+        -- 6. Application statistics by job
+        'by_job',
+
+        COALESCE(
+            (
+                SELECT jsonb_agg(
+                    jsonb_build_object(
+                        'job_id', j2.id,
+                        'job_title', j2.title,
+                        'department', j2.department,
+                        'total_applications', j2.total_applications,
+                        'pending_review', j2.pending_review,
+                        'shortlisted', j2.shortlisted,
+                        'selected', j2.selected,
+                        'rejected', j2.rejected
+                    )
+                    ORDER BY j2.job_title
+                )
+                FROM (
+                    SELECT
+                        j.id,
+                        j.title,
+                        j.department,
+
+                        COUNT(a2.id) AS total_applications,
+
+                        COUNT(a2.id) FILTER (
+                            WHERE a2.status IN (
+                                'submitted',
+                                'under_review'
+                            )
+                        ) AS pending_review,
+
+                        COUNT(a2.id) FILTER (
+                            WHERE a2.status = 'shortlisted'
+                        ) AS shortlisted,
+
+                        COUNT(a2.id) FILTER (
+                            WHERE a2.status = 'selected'
+                        ) AS selected,
+
+                        COUNT(a2.id) FILTER (
+                            WHERE a2.status = 'rejected'
+                        ) AS rejected
+
+                    FROM public.jobs j
+
+                    LEFT JOIN public.applications a2
+                        ON a2.job_id = j.id
+
+                    WHERE j.hospital_id = v_hospital_id
+
+                    GROUP BY j.id, j.title, j.department
+
+                ) j2
+            ),
+            '[]'::jsonb
+        )
+
+    )
+    INTO v_result
+
+    FROM public.applications a
+
+    JOIN public.jobs j
+        ON j.id = a.job_id
+
+    WHERE j.hospital_id = v_hospital_id;
+
+
+    -- 7. Return the result
+    RETURN v_result;
+
+END;
+$$;
+
+
+-- Restrict function execution
+
+REVOKE ALL ON FUNCTION
+public.hros_hr_application_summary()
+FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION
+public.hros_hr_application_summary()
+TO authenticated;

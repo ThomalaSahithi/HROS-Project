@@ -1,0 +1,139 @@
+{% extends 'base.html' %}
+{% block content %}
+<header class="top">
+  <div>
+    <p class="eyebrow">HROS WORKSPACE</p>
+    <h1>{{ title }}</h1>
+    <p class="muted">{{ subtitle }}</p>
+  </div>
+</header>
+
+{# ── Notices ── #}
+{% if request.query_params.get('notice') == 'application_submitted' %}
+<div class="alert alert-success">Your application has been submitted successfully. You can track its progress here.</div>
+{% elif request.query_params.get('notice') == 'already_applied' %}
+<div class="alert alert-info">You have already applied for this vacancy. Your existing application is listed below.</div>
+{% endif %}
+
+{# ── Create vacancy form (jobs page only) ── #}
+{% if form %}
+<section class="panel">
+  <h2>Create a vacancy</h2>
+  <form method="post" action="/jobs" class="form-grid">
+    <label class="form-field">
+      <span>Job title</span>
+      <input name="title" required class="form-control">
+    </label>
+    <label class="form-field">
+      <span>Department</span>
+      <input name="department" class="form-control">
+    </label>
+    <label class="form-field">
+      <span>Employment type</span>
+      <select name="employment_type" class="form-control">
+        <option>Full-time</option>
+        <option>Part-time</option>
+        <option>Contract</option>
+      </select>
+    </label>
+    <label class="form-field">
+      <span>Status</span>
+      <select name="status" class="form-control">
+        <option value="draft">Draft</option>
+        <option value="published">Published</option>
+      </select>
+    </label>
+    <label class="form-field wide">
+      <span>Description</span>
+      <textarea name="description" class="form-control" rows="3"></textarea>
+    </label>
+    <label class="form-field wide">
+      <span>Qualifications</span>
+      <textarea name="qualifications" class="form-control" rows="3"></textarea>
+    </label>
+    <label class="form-field">
+      <span>Experience required</span>
+      <input name="experience_required" class="form-control">
+    </label>
+    <div class="form-field wide form-actions">
+      <button class="button primary" type="submit">Create vacancy</button>
+    </div>
+  </form>
+</section>
+{% endif %}
+
+{# ── Data table ── #}
+<section class="panel">
+  <div class="panel-header">
+    <div>
+      <h2>{{ title }} list</h2>
+      <p class="muted" id="record-count">{{ rows|length }} record(s)</p>
+    </div>
+  </div>
+
+  {# Search bar #}
+  <div class="search-filter-bar">
+    <div class="search-wrap">
+      <span class="search-icon">🔍</span>
+      <input
+        type="search"
+        id="table-search"
+        class="search-input"
+        placeholder="Search…"
+        oninput="filterTable()"
+      >
+    </div>
+  </div>
+
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="data-table" id="main-table">
+      <thead>
+        <tr>
+          {% for c in columns %}
+          <th>{{ c }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          {% for cell in row %}
+          <td>
+            {# If the cell looks like an HTML link, render it unescaped #}
+            {% if cell is string and cell.startswith('<a ') %}
+              {{ cell | safe }}
+            {% else %}
+              {{ cell }}
+            {% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <p>No records found.</p>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function filterTable() {
+  const q = document.getElementById('table-search').value.toLowerCase();
+  const rows = document.querySelectorAll('#main-table tbody tr');
+  let visible = 0;
+  rows.forEach(row => {
+    const match = row.textContent.toLowerCase().includes(q);
+    row.style.display = match ? '' : 'none';
+    if (match) visible++;
+  });
+  const counter = document.getElementById('record-count');
+  if (counter) counter.textContent = `${visible} record(s)`;
+}
+</script>
+{% endblock %}

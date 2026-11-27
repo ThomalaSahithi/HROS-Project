@@ -1,0 +1,53 @@
+﻿# ---------------------------------------------------------------------------
+# GET /chat/me - authenticated current-user profile
+# ---------------------------------------------------------------------------
+
+@router.get("/chat/me")
+def get_current_chat_user(
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(get_principal),
+):
+    """Return the identity associated with the authenticated HROS account."""
+
+    profile = db.execute(
+        text("""
+            SELECT
+                COALESCE(
+                    NULLIF(BTRIM(c.full_name), ''),
+                    NULLIF(SPLIT_PART(uc.email, '@', 1), ''),
+                    'HROS User'
+                ) AS full_name,
+                uc.email AS email,
+                (c.id IS NOT NULL) AS has_candidate_profile
+            FROM user_profiles p
+            LEFT JOIN candidates c ON c.user_id = p.user_id
+            LEFT JOIN user_credentials uc ON uc.user_id = p.user_id
+            WHERE p.user_id = :uid
+              AND p.is_active = true
+            LIMIT 1
+        """),
+        {"uid": principal.user_id},
+    ).mappings().first()
+
+    if not profile:
+        raise HTTPException(status_code=404, detail="User profile not found.")
+
+    role_labels = {
+        "candidate": "Candidate",
+        "recruiter": "Recruiter",
+        "hr_manager": "HR Manager",
+        "admin": "Administrator",
+    }
+
+    role = principal.role.strip().lower()
+
+    return {
+        "success": True,
+        "profile": {
+            "fullName": profile["full_name"] or "HROS User",
+            "email": profile["email"],
+            "hasCandidateProfile": bool(profile["has_candidate_profile"]),
+            "role": role,
+            "roleLabel": role_labels.get(role, "HROS member"),
+        },
+    }

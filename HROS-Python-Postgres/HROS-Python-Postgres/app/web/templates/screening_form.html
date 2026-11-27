@@ -1,0 +1,145 @@
+{% extends 'base.html' %}
+{% block content %}
+<header class="top">
+  <div>
+    <p class="eyebrow">SCREENING ASSESSMENT</p>
+    <h1>{{ job_title }}</h1>
+    <p class="muted">Complete the screening questionnaire below.</p>
+  </div>
+  <div style="display:flex;gap:10px;align-items:center;">
+    <span class="badge badge-{{ screening.status }}">{{ screening.status | replace('_',' ') | title }}</span>
+    {% if screening.submitted_at %}
+      <span class="muted" style="font-size:12px;">Submitted {{ screening.submitted_at.strftime('%d %b %Y %H:%M') }}</span>
+    {% endif %}
+  </div>
+</header>
+
+{% if is_readonly %}
+<div style="background:rgba(99,102,241,.06);border:1px solid rgba(99,102,241,.2);border-radius:8px;padding:14px 18px;margin-bottom:20px;font-size:13px;">
+  <strong>📋 Submitted</strong> — Your answers have been submitted and are being reviewed by the recruitment team.
+</div>
+{% endif %}
+
+<form id="screening-form" style="max-width:720px;">
+  {% for question in questions %}
+  <div class="panel" style="padding:20px;margin-bottom:16px;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
+      <div>
+        <span style="font-size:12px;font-weight:700;color:#718096;margin-right:8px;">Q{{ loop.index }}</span>
+        <span style="font-size:14px;font-weight:600;">{{ question.text }}</span>
+        {% if question.required %}<span style="color:#e53e3e;margin-left:4px;" title="Required">*</span>{% endif %}
+      </div>
+      <span class="badge badge-submitted" style="font-size:10px;padding:2px 6px;">{{ question.answer_type | replace('_',' ') }}</span>
+    </div>
+
+    {% set qid = question.id %}
+    {% set current_answer = screening.answers.get(qid, '') if screening.answers else '' %}
+
+    {% if question.answer_type == 'short_text' %}
+      <input type="text" name="q_{{ qid }}" data-qid="{{ qid }}"
+             class="form-control" placeholder="Enter your answer…"
+             value="{{ current_answer }}"
+             {% if is_readonly %}disabled{% endif %}
+             style="width:100%;padding:8px 12px;border:1px solid #e2e8f0;border-radius:6px;font-size:13px;">
+
+    {% elif question.answer_type == 'long_text' %}
+      <textarea name="q_{{ qid }}" data-qid="{{ qid }}"
+                class="form-control" rows="4" placeholder="Enter your detailed answer…"
+                {% if is_readonly %}disabled{% endif %}
+                style="width:100%;padding:8px 12px;border:1px solid #e2e8f0;border-radius:6px;font-size:13px;resize:vertical;">{{ current_answer }}</textarea>
+
+    {% elif question.answer_type == 'multiple_choice' %}
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        {% for option in question.options %}
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;padding:6px 10px;border:1px solid #e2e8f0;border-radius:6px;{% if current_answer == option %}background:rgba(99,102,241,.06);border-color:rgba(99,102,241,.3);{% endif %}">
+          <input type="radio" name="q_{{ qid }}" data-qid="{{ qid }}" value="{{ option }}"
+                 {% if current_answer == option %}checked{% endif %}
+                 {% if is_readonly %}disabled{% endif %}>
+          {{ option }}
+        </label>
+        {% endfor %}
+      </div>
+
+    {% elif question.answer_type == 'yes_no' %}
+      <div style="display:flex;gap:12px;">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;padding:8px 16px;border:1px solid #e2e8f0;border-radius:6px;{% if current_answer == 'yes' %}background:rgba(56,161,105,.08);border-color:rgba(56,161,105,.3);{% endif %}">
+          <input type="radio" name="q_{{ qid }}" data-qid="{{ qid }}" value="yes"
+                 {% if current_answer == 'yes' %}checked{% endif %}
+                 {% if is_readonly %}disabled{% endif %}>
+          Yes
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;padding:8px 16px;border:1px solid #e2e8f0;border-radius:6px;{% if current_answer == 'no' %}background:rgba(229,62,62,.06);border-color:rgba(229,62,62,.3);{% endif %}">
+          <input type="radio" name="q_{{ qid }}" data-qid="{{ qid }}" value="no"
+                 {% if current_answer == 'no' %}checked{% endif %}
+                 {% if is_readonly %}disabled{% endif %}>
+          No
+        </label>
+      </div>
+
+    {% elif question.answer_type == 'numeric' %}
+      <input type="number" name="q_{{ qid }}" data-qid="{{ qid }}"
+             class="form-control" placeholder="Enter a number…"
+             value="{{ current_answer }}"
+             {% if is_readonly %}disabled{% endif %}
+             style="width:200px;padding:8px 12px;border:1px solid #e2e8f0;border-radius:6px;font-size:13px;">
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  {% if not is_readonly %}
+  <div style="display:flex;gap:12px;margin-top:24px;margin-bottom:40px;">
+    <button type="button" class="button outline" onclick="saveScreening(false)" style="padding:10px 24px;">
+      💾 Save Progress
+    </button>
+    <button type="button" class="button primary" onclick="confirmSubmit()" style="padding:10px 24px;">
+      ✅ Submit Final Answers
+    </button>
+  </div>
+  <p class="muted" style="font-size:12px;margin-bottom:40px;">
+    Your answers will be reviewed by the recruitment team. Save progress to continue later, or submit when you are ready.
+  </p>
+  {% endif %}
+</form>
+
+<script>
+function gatherAnswers() {
+  const answers = {};
+  document.querySelectorAll('[data-qid]').forEach(el => {
+    const qid = el.dataset.qid;
+    if (el.type === 'radio') {
+      if (el.checked) answers[qid] = el.value;
+    } else {
+      if (el.value.trim()) answers[qid] = el.value.trim();
+    }
+  });
+  return answers;
+}
+
+async function saveScreening(submit) {
+  const answers = gatherAnswers();
+  try {
+    const r = await fetch(`/api/v1/screenings/{{ screening.id }}/responses`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({answers, submit}),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.detail || 'Save failed');
+    if (submit) {
+      showToast('Answers submitted successfully!', 'success');
+      setTimeout(() => location.reload(), 1500);
+    } else {
+      showToast('Progress saved.', 'success');
+    }
+  } catch (e) {
+    showToast(e.message, 'error');
+  }
+}
+
+function confirmSubmit() {
+  if (confirm('Are you sure you want to submit? You cannot change your answers after submission.')) {
+    saveScreening(true);
+  }
+}
+</script>
+{% endblock %}

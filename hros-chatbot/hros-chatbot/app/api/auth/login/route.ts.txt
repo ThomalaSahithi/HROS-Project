@@ -1,0 +1,57 @@
+
+import { NextRequest, NextResponse } from "next/server";
+
+const API_URL = process.env.HROS_API_URL ?? "http://localhost:8000";
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const formData = new URLSearchParams({
+      email: body.email,
+      password: body.password,
+    });
+
+    const backendResponse = await fetch(`${API_URL}/login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: formData.toString(),
+      redirect: "manual",
+      cache: "no-store",
+    });
+
+    const cookies = backendResponse.headers.getSetCookie?.() ?? [];
+    const accessCookie = cookies.find((cookie) =>
+      cookie.startsWith("hros_access_token=")
+    );
+
+    if (!accessCookie) {
+      return NextResponse.json(
+        { error: "Invalid email or password." },
+        { status: 401 }
+      );
+    }
+
+    const token = accessCookie
+      .split(";")[0]
+      .substring("hros_access_token=".length);
+
+    const response = NextResponse.json({ success: true });
+
+    response.cookies.set("hros_access_token", token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 60 * 60 * 8,
+    });
+
+    return response;
+  } catch {
+    return NextResponse.json(
+      { error: "Unable to connect to the HROS backend." },
+      { status: 502 }
+    );
+  }
+}

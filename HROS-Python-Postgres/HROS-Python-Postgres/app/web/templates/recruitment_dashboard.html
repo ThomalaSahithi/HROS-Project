@@ -1,0 +1,176 @@
+{% extends 'base.html' %}
+{% block content %}
+<header class="top">
+    <div>
+        <p class="eyebrow">AI-POWERED RECRUITMENT</p>
+        <h1>Recruitment Dashboard</h1>
+        <p class="muted">Real-time analytics and pipeline overview.</p>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <a class="button" href="/jobs">+ Post Vacancy</a>
+        <a class="button button-ghost" href="/applications">All Applications</a>
+    </div>
+</header>
+
+<!-- Stat cards -->
+<div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
+    <article class="stat-card stat-card--info">
+        <div class="stat-card__header">
+            <span class="stat-card__label">Total Openings</span>
+            <span class="stat-card__icon">💼</span>
+        </div>
+        <div class="stat-card__value">{{ stats.total_openings or 0 }}</div>
+        <div class="stat-card__footer">{{ stats.active_openings or 0 }} active</div>
+    </article>
+    <article class="stat-card stat-card--accent">
+        <div class="stat-card__header">
+            <span class="stat-card__label">Applications</span>
+            <span class="stat-card__icon">📋</span>
+        </div>
+        <div class="stat-card__value">{{ stats.total_applications or 0 }}</div>
+        <div class="stat-card__footer">{{ stats.applications_this_month or 0 }} this month</div>
+    </article>
+    <article class="stat-card stat-card--warning">
+        <div class="stat-card__header">
+            <span class="stat-card__label">Under Review</span>
+            <span class="stat-card__icon">🔍</span>
+        </div>
+        <div class="stat-card__value">{{ stats.under_review or 0 }}</div>
+        <div class="stat-card__footer">Needs attention</div>
+    </article>
+    <article class="stat-card stat-card--accent">
+        <div class="stat-card__header">
+            <span class="stat-card__label">Shortlisted</span>
+            <span class="stat-card__icon">⭐</span>
+        </div>
+        <div class="stat-card__value">{{ stats.shortlisted or 0 }}</div>
+        <div class="stat-card__footer">Ready for interview</div>
+    </article>
+    <article class="stat-card stat-card--warning">
+        <div class="stat-card__header">
+            <span class="stat-card__label">Interviews</span>
+            <span class="stat-card__icon">🗓</span>
+        </div>
+        <div class="stat-card__value">{{ stats.interviews_scheduled or 0 }}</div>
+        <div class="stat-card__footer">Scheduled</div>
+    </article>
+    <article class="stat-card stat-card--success">
+        <div class="stat-card__header">
+            <span class="stat-card__label">Selected</span>
+            <span class="stat-card__icon">✅</span>
+        </div>
+        <div class="stat-card__value">{{ stats.selected or 0 }}</div>
+        <div class="stat-card__footer">Hired this period</div>
+    </article>
+    <article class="stat-card">
+        <div class="stat-card__header">
+            <span class="stat-card__label">Avg. Time to Hire</span>
+            <span class="stat-card__icon">⏱</span>
+        </div>
+        <div class="stat-card__value">{{ stats.avg_time_to_hire_days|round(1) if stats.avg_time_to_hire_days else '—' }}</div>
+        <div class="stat-card__footer">Days</div>
+    </article>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:20px;">
+    <!-- Recruitment pipeline funnel -->
+    <div class="panel" style="padding:24px;">
+        <div class="panel-header">
+            <h2>Recruitment Pipeline</h2>
+            <p class="muted">Application stage funnel</p>
+        </div>
+        <div class="chart-container" style="position:relative;height:220px;">
+            <canvas id="funnelChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Status distribution -->
+    <div class="panel" style="padding:24px;">
+        <div class="panel-header">
+            <h2>Status Distribution</h2>
+            <p class="muted">All applications by status</p>
+        </div>
+        <div class="chart-container" style="position:relative;height:220px;">
+            <canvas id="statusDoughnut"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- Applications by job -->
+<div class="panel" style="margin-top:20px;padding:24px;">
+    <div class="panel-header" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+        <h2>Applications by Vacancy</h2>
+        <a href="/jobs" class="button button-ghost" style="font-size:12px;">View all →</a>
+    </div>
+    <div class="chart-container" style="position:relative;height:280px;">
+        <canvas id="jobStatsChart"></canvas>
+    </div>
+</div>
+
+<!-- Recent vacancies table -->
+<div class="panel" style="margin-top:20px;padding:24px;">
+    <div class="panel-header" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+        <h2>Recent Vacancies</h2>
+        <a href="/jobs" class="button button-ghost" style="font-size:12px;">Manage →</a>
+    </div>
+    {% if jobs %}
+    <div class="table-wrapper">
+        <table class="data-table">
+            <thead><tr>
+                <th>Vacancy</th><th>Department</th><th>Status</th><th>Applications</th><th>Actions</th>
+            </tr></thead>
+            <tbody>
+            {% for j in jobs %}
+            <tr>
+                <td><strong>{{ j.title }}</strong></td>
+                <td>{{ j.department or '—' }}</td>
+                <td><span class="badge badge-{{ j.status }}">{{ j.status|replace('_',' ')|title }}</span></td>
+                <td>{{ j.applications }}</td>
+                <td><a href="/vacancies/{{ j.id }}" class="button button-ghost" style="padding:4px 10px;font-size:11px;">View →</a></td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <div class="empty-state__icon">💼</div>
+        <div class="empty-state__title">No vacancies yet</div>
+        <div class="empty-state__body">Post your first job opening to start receiving applications.</div>
+        <a href="/jobs" class="button">Post a Vacancy</a>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Recent activity feed -->
+<div class="panel" style="margin-top:20px;padding:24px;">
+    <h2 style="margin:0 0 16px;">Recent Activity</h2>
+    <div id="activity-feed">
+        <p class="muted">Loading activity…</p>
+    </div>
+</div>
+
+<script>
+// Pass stats to chart init
+window._dashStats = {{ stats | tojson }};
+
+// Load activity feed
+fetch('/api/v1/hr/activity-feed')
+    .then(r => r.json())
+    .then(data => {
+        const feed = document.getElementById('activity-feed');
+        const items = data.activities || [];
+        if (!items.length) { feed.innerHTML = '<p class="muted">No recent activity.</p>'; return; }
+        feed.innerHTML = items.map(a => `
+            <div class="timeline-item">
+                <span class="timeline-dot"></span>
+                <div class="timeline-content">
+                    <strong>${a.action?.replace(/_/g,' ') || 'Action'}</strong>
+                    <span class="text-muted" style="font-size:11px;margin-left:8px;">${a.entity_type || ''}</span>
+                    ${a.reason ? `<p style="margin:4px 0 0;font-size:12px;">${a.reason}</p>` : ''}
+                    <time style="font-size:11px;color:#718096;">${new Date(a.created_at).toLocaleString()}</time>
+                </div>
+            </div>`).join('');
+    }).catch(() => { document.getElementById('activity-feed').innerHTML = '<p class="muted">Activity feed unavailable.</p>'; });
+</script>
+{% endblock %}

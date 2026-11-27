@@ -1,0 +1,145 @@
+
+-- ============================================
+-- 1. CREATE PRIVATE SCHEMA FOR SECURITY HELPERS
+-- ============================================
+
+CREATE SCHEMA IF NOT EXISTS private;
+
+GRANT USAGE ON SCHEMA private TO authenticated;
+
+
+-- ============================================
+-- 2. VERIFY CANDIDATE OWNERSHIP
+-- ============================================
+
+CREATE OR REPLACE FUNCTION
+private.hros_candidate_owns_candidate(
+    p_candidate_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE SQL
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+SET row_security = 'off'
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM public.candidates c
+        WHERE c.id = p_candidate_id
+          AND c.user_id = (SELECT auth.uid())
+    );
+$$;
+
+
+-- ============================================
+-- 3. VERIFY CANDIDATE JOB ACCESS
+-- ============================================
+
+CREATE OR REPLACE FUNCTION
+private.hros_candidate_can_read_job(
+    p_job_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE SQL
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+SET row_security = 'off'
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM public.applications a
+        JOIN public.candidates c
+          ON c.id = a.candidate_id
+        WHERE a.job_id = p_job_id
+          AND c.user_id = (SELECT auth.uid())
+    );
+$$;
+
+
+-- ============================================
+-- 4. ENSURE FUNCTIONS ARE OWNED BY POSTGRES
+-- ============================================
+
+ALTER FUNCTION
+private.hros_candidate_owns_candidate(UUID)
+OWNER TO postgres;
+
+ALTER FUNCTION
+private.hros_candidate_can_read_job(UUID)
+OWNER TO postgres;
+
+
+-- ============================================
+-- 5. RESTRICT FUNCTION EXECUTION
+-- ============================================
+
+REVOKE ALL ON FUNCTION
+private.hros_candidate_owns_candidate(UUID)
+FROM PUBLIC, anon;
+
+REVOKE ALL ON FUNCTION
+private.hros_candidate_can_read_job(UUID)
+FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION
+private.hros_candidate_owns_candidate(UUID)
+TO authenticated;
+
+GRANT EXECUTE ON FUNCTION
+private.hros_candidate_can_read_job(UUID)
+TO authenticated;
+
+
+-- ============================================
+-- 6. REMOVE THE RECURSIVE APPLICATION POLICY
+-- ============================================
+
+DROP POLICY IF EXISTS
+"HROS candidates can read own applications"
+ON public.applications;
+
+
+-- ============================================
+-- 7. CREATE A NON-RECURSIVE APPLICATION POLICY
+-- ============================================
+
+CREATE POLICY
+"HROS candidates can read own applications"
+ON public.applications
+FOR SELECT
+TO authenticated
+USING (
+    (
+        SELECT private.hros_candidate_owns_candidate(
+            candidate_id
+        )
+    )
+);
+
+
+-- ============================================
+-- 8. REMOVE THE RECURSIVE JOB POLICY
+-- ============================================
+
+DROP POLICY IF EXISTS
+"HROS candidates can read jobs they applied to"
+ON public.jobs;
+
+
+-- ============================================
+-- 9. CREATE A NON-RECURSIVE JOB POLICY
+-- ============================================
+
+CREATE POLICY
+"HROS candidates can read jobs they applied to"
+ON public.jobs
+FOR SELECT
+TO authenticated
+USING (
+    status = 'published'
+    OR (
+        SELECT private.hros_candidate_can_read_job(id)
+    )
+);

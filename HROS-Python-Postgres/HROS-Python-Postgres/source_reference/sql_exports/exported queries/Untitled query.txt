@@ -1,0 +1,158 @@
+SELECT
+    column_name,
+    data_type,
+    is_nullable
+FROM information_schema.columns
+WHERE table_schema = 'public'
+  AND table_name = 'hospitals'
+ORDER BY ordinal_position;
+
+
+
+ALTER TABLE public.hospitals
+ADD COLUMN IF NOT EXISTS support_email TEXT;
+
+COMMENT ON COLUMN public.hospitals.support_email
+IS 'Official hospital support email displayed by the HROS chatbot.';
+
+
+
+SELECT
+    id,
+    name,
+    email,
+    support_email
+FROM public.hospitals
+ORDER BY name;
+
+
+SELECT
+    'TABLE_GRANT' AS record_type,
+    grantee AS name,
+    privilege_type AS operation,
+    NULL::text AS using_expression,
+    NULL::text AS check_expression
+FROM information_schema.role_table_grants
+WHERE table_schema = 'public'
+  AND table_name = 'hospitals'
+  AND grantee IN ('authenticated', 'anon')
+
+UNION ALL
+
+SELECT
+    'RLS_POLICY' AS record_type,
+    policyname AS name,
+    cmd AS operation,
+    qual AS using_expression,
+    with_check AS check_expression
+FROM pg_policies
+WHERE schemaname = 'public'
+  AND tablename = 'hospitals'
+
+ORDER BY record_type, name;
+
+
+
+
+
+CREATE OR REPLACE FUNCTION public.hros_get_chat_support_contacts()
+RETURNS TABLE (
+    hospital_id UUID,
+    hospital_name TEXT,
+    support_email TEXT
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+SET row_security = off
+AS $function$
+
+    SELECT DISTINCT
+        h.id,
+        h.name,
+        h.support_email
+
+    FROM public.hospitals h
+
+    WHERE
+
+        -- HR: only their assigned hospital
+        EXISTS (
+            SELECT 1
+            FROM public.profiles p
+            WHERE p.user_id = auth.uid()
+              AND p.role IN (
+                  'recruiter',
+                  'hr_manager',
+                  'admin'
+              )
+              AND p.hospital_id = h.id
+        )
+
+        OR
+
+        -- Candidate: hospitals where they have applied
+        EXISTS (
+            SELECT 1
+            FROM public.profiles p
+            JOIN public.candidates c
+              ON c.user_id = p.user_id
+            JOIN public.applications a
+              ON a.candidate_id = c.id
+            JOIN public.jobs j
+              ON j.id = a.job_id
+            WHERE p.user_id = auth.uid()
+              AND p.role = 'candidate'
+              AND j.hospital_id = h.id
+        )
+
+        OR
+
+        -- Candidate: hospitals with published vacancies
+        EXISTS (
+            SELECT 1
+            FROM public.profiles p
+            JOIN public.jobs j
+              ON j.hospital_id = h.id
+            WHERE p.user_id = auth.uid()
+              AND p.role = 'candidate'
+              AND j.status = 'published'
+        )
+
+    ORDER BY h.name;
+
+$function$;
+
+-- Restrict execution to authenticated users
+REVOKE ALL ON FUNCTION
+    public.hros_get_chat_support_contacts()
+FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION
+    public.hros_get_chat_support_contacts()
+TO authenticated;
+
+
+SELECT
+    p.proname AS function_name,
+    p.prosecdef AS security_definer,
+    has_function_privilege(
+        'authenticated',
+        p.oid,
+        'EXECUTE'
+    ) AS authenticated_can_execute,
+    has_function_privilege(
+        'anon',
+        p.oid,
+        'EXECUTE'
+    ) AS anon_can_execute
+FROM pg_proc p
+JOIN pg_namespace n
+    ON n.oid = p.pronamespace
+WHERE n.nspname = 'public'
+  AND p.proname = 'hros_get_chat_support_contacts';
+
+
+
+  

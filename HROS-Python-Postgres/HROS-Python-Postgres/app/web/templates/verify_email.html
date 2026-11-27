@@ -1,0 +1,41 @@
+﻿{% extends 'base.html' %}
+{% block content %}
+<section class="auth-card">
+    <div class="brand">
+        <b class="mark">H</b>
+        <span>HROS<small>Healthcare Recruitment</small></span>
+    </div>
+
+    <h1>Verify your email</h1>
+    <p class="muted">Enter the six-digit verification code sent to your email address.</p>
+
+    {% if error %}
+    <div class="alert">{{ error }}</div>
+    {% endif %}
+
+    {% if message %}
+    <div class="alert">{{ message }}</div>
+    {% endif %}
+
+    <form method="post" action="/verify-email" class="stack">
+        <label>
+            Email address
+            <input name="email" type="email" value="{{ email }}" required>
+        </label>
+
+        <label>
+            Verification code
+            <input name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" minlength="6" required>
+        </label>
+
+        <button class="primary">Verify email</button>
+    </form>
+
+    <form method="post" action="/resend-verification" class="stack">
+        <input type="hidden" name="email" value="{{ email }}">
+        <button type="submit">Resend verification code</button>
+    </form>
+
+    <p class="hint"><a href="/login">Back to sign in</a></p>
+</section>
+{% endblock %}

@@ -1,0 +1,230 @@
+{% extends 'base.html' %}
+{% block content %}
+<header class="top">
+    <div>
+        <p class="eyebrow">INTERVIEW MANAGEMENT</p>
+        <h1>Interview Detail</h1>
+        <p class="muted">{{ interview.interview_round }} · {{ interview.candidate_name or 'Candidate' }} → {{ interview.job_title or 'Position' }}</p>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center;">
+        <a href="/interviews" class="button button-ghost" style="font-size:12px;text-decoration:none;">← Back to Interviews</a>
+        <a href="/applications" class="button button-ghost" style="font-size:12px;text-decoration:none;">📋 My Applications</a>
+        <span class="badge badge-{{ 'selected' if interview.interview_status == 'completed' else 'interview' if interview.interview_status == 'scheduled' else 'rejected' }}">
+            {{ interview.interview_status|replace('_',' ')|title }}
+        </span>
+    </div>
+</header>
+
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
+<!-- Interview Details -->
+<div class="panel" style="padding:24px;">
+    <h2 style="margin-bottom:16px;">Interview Information</h2>
+    <dl style="display:grid;grid-template-columns:140px 1fr;gap:10px;font-size:13px;">
+        <dt class="text-muted">Date & Time</dt>
+        <dd style="margin:0;font-weight:600;">{{ interview.scheduled_at.strftime('%A, %d %B %Y at %H:%M') if interview.scheduled_at else '—' }}</dd>
+        <dt class="text-muted">Duration</dt>
+        <dd style="margin:0;">{{ interview.duration_minutes }} minutes</dd>
+        <dt class="text-muted">Mode</dt>
+        <dd style="margin:0;">{{ interview.interview_mode|title }}</dd>
+        {% if interview.meeting_link %}
+        <dt class="text-muted">Meeting Link</dt>
+        <dd style="margin:0;"><a href="{{ interview.meeting_link }}" target="_blank" rel="noopener">{{ interview.meeting_link }}</a></dd>
+        {% endif %}
+        {% if interview.location %}
+        <dt class="text-muted">Location</dt>
+        <dd style="margin:0;">{{ interview.location }}</dd>
+        {% endif %}
+        <dt class="text-muted">Round</dt>
+        <dd style="margin:0;">{{ interview.interview_round }}</dd>
+        {% if interview.candidate_message %}
+        <dt class="text-muted">Notes</dt>
+        <dd style="margin:0;">{{ interview.candidate_message }}</dd>
+        {% endif %}
+    </dl>
+
+    {% if principal.is_hr and interview.interview_status == 'scheduled' %}
+    <hr style="margin:20px 0;border:none;border-top:1px solid var(--color-border);">
+    <h3 style="margin:0 0 12px;">Actions</h3>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button onclick="markComplete()" class="button" style="font-size:12px;">✓ Mark Complete</button>
+        <button onclick="showReschedule()" class="button button-ghost" style="font-size:12px;">📅 Reschedule</button>
+        <button onclick="cancelInterview()" class="button button-danger" style="font-size:12px;">✕ Cancel</button>
+    </div>
+
+    <!-- Reschedule form (hidden by default) -->
+    <form id="reschedule-form" style="display:none;margin-top:16px;" onsubmit="submitReschedule(event)">
+        <div class="form-group" style="margin-bottom:12px;">
+            <label class="form-label">New Date & Time</label>
+            <input type="datetime-local" name="scheduled_at" class="form-control" style="width:100%;padding:8px;border:1px solid var(--color-border);border-radius:6px;" required>
+        </div>
+        <div class="form-group" style="margin-bottom:12px;">
+            <label class="form-label">Reason for Reschedule</label>
+            <textarea name="reason" class="form-control" rows="2" style="width:100%;padding:8px;border:1px solid var(--color-border);border-radius:6px;font-size:13px;" required></textarea>
+        </div>
+        <button type="submit" class="button" style="font-size:12px;">Save New Time</button>
+        <button type="button" onclick="hideReschedule()" class="button button-ghost" style="font-size:12px;margin-left:8px;">Cancel</button>
+    </form>
+    <div id="action-result" style="margin-top:10px;font-size:12px;"></div>
+    {% endif %}
+</div>
+
+<!-- Interviewer Feedback Form -->
+<div class="panel" style="padding:24px;">
+    {% if feedback %}
+    <h2 style="margin-bottom:16px;">Feedback Submitted</h2>
+    <div class="alert alert-info" style="margin-bottom:16px;">Feedback was submitted on {{ feedback.submitted_at.strftime('%d %b %Y') if feedback.submitted_at else '' }}.</div>
+    <dl style="display:grid;grid-template-columns:150px 1fr;gap:10px;font-size:13px;">
+        <dt class="text-muted">Overall Rating</dt>
+        <dd style="margin:0;">{{ '★' * feedback.overall_rating }}{{ '☆' * (5 - feedback.overall_rating) }} ({{ feedback.overall_rating }}/5)</dd>
+        <dt class="text-muted">Technical Score</dt>
+        <dd style="margin:0;">{{ feedback.technical_score }}/10</dd>
+        <dt class="text-muted">Communication</dt>
+        <dd style="margin:0;">{{ feedback.communication_score }}/10</dd>
+        <dt class="text-muted">Culture Fit</dt>
+        <dd style="margin:0;">{{ feedback.culture_fit_score }}/10</dd>
+        <dt class="text-muted">Recommendation</dt>
+        <dd style="margin:0;font-weight:600;">{{ feedback.recommendation|replace('_',' ')|title }}</dd>
+        <dt class="text-muted">Strengths</dt>
+        <dd style="margin:0;">{{ feedback.strengths or '—' }}</dd>
+        <dt class="text-muted">Concerns</dt>
+        <dd style="margin:0;">{{ feedback.concerns or '—' }}</dd>
+        {% if feedback.detailed_notes %}
+        <dt class="text-muted">Notes</dt>
+        <dd style="margin:0;white-space:pre-wrap;">{{ feedback.detailed_notes }}</dd>
+        {% endif %}
+    </dl>
+    {% elif interview.interview_status == 'completed' or principal.is_hr %}
+    <h2 style="margin-bottom:16px;">Submit Feedback</h2>
+    <form id="feedback-form" onsubmit="submitFeedbackForm(event)">
+        <div class="form-group" style="margin-bottom:16px;">
+            <label class="form-label">Overall Rating</label>
+            <div id="star-rating-container" data-star-rating="overall-rating-input"></div>
+            <input type="hidden" id="overall-rating-input" name="overall_rating" required>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:16px;">
+            <div class="form-group">
+                <label class="form-label">Technical (0–10)</label>
+                <input type="number" name="technical_score" min="0" max="10" step="0.5" class="form-control" style="width:100%;padding:8px;border:1px solid var(--color-border);border-radius:6px;" required>
+            </div>
+            <div class="form-group">
+                <label class="form-label">Communication (0–10)</label>
+                <input type="number" name="communication_score" min="0" max="10" step="0.5" class="form-control" style="width:100%;padding:8px;border:1px solid var(--color-border);border-radius:6px;" required>
+            </div>
+            <div class="form-group">
+                <label class="form-label">Culture Fit (0–10)</label>
+                <input type="number" name="culture_fit_score" min="0" max="10" step="0.5" class="form-control" style="width:100%;padding:8px;border:1px solid var(--color-border);border-radius:6px;" required>
+            </div>
+        </div>
+        <div class="form-group" style="margin-bottom:12px;">
+            <label class="form-label">Recommendation</label>
+            <select name="recommendation" class="form-control" style="width:100%;padding:8px;border:1px solid var(--color-border);border-radius:6px;" required>
+                <option value="">Select…</option>
+                <option value="strong_hire">Strong Hire</option>
+                <option value="hire">Hire</option>
+                <option value="undecided">Undecided</option>
+                <option value="no_hire">No Hire</option>
+                <option value="strong_no_hire">Strong No Hire</option>
+            </select>
+        </div>
+        <div class="form-group" style="margin-bottom:12px;">
+            <label class="form-label">Strengths</label>
+            <textarea name="strengths" rows="2" class="form-control" style="width:100%;padding:8px;border:1px solid var(--color-border);border-radius:6px;font-size:13px;" placeholder="What did the candidate do well?"></textarea>
+        </div>
+        <div class="form-group" style="margin-bottom:12px;">
+            <label class="form-label">Concerns</label>
+            <textarea name="concerns" rows="2" class="form-control" style="width:100%;padding:8px;border:1px solid var(--color-border);border-radius:6px;font-size:13px;" placeholder="Any areas of concern?"></textarea>
+        </div>
+        <div class="form-group" style="margin-bottom:16px;">
+            <label class="form-label">Detailed Notes <span class="text-muted">(optional)</span></label>
+            <textarea name="detailed_notes" rows="4" class="form-control" style="width:100%;padding:8px;border:1px solid var(--color-border);border-radius:6px;font-size:13px;" placeholder="Additional observations…"></textarea>
+        </div>
+        <button type="submit" class="button" style="width:100%;">Submit Feedback</button>
+        <div id="feedback-result" style="margin-top:10px;font-size:12px;"></div>
+    </form>
+    {% else %}
+    <div class="empty-state">
+        <div class="empty-state__icon">📝</div>
+        <div class="empty-state__title">No feedback yet</div>
+        <div class="empty-state__body">Feedback can be submitted after the interview is completed.</div>
+    </div>
+    {% endif %}
+</div>
+</div>
+
+<script>
+const INTERVIEW_ID = '{{ interview.id }}';
+
+function showReschedule() { document.getElementById('reschedule-form').style.display = 'block'; }
+function hideReschedule() { document.getElementById('reschedule-form').style.display = 'none'; }
+
+async function markComplete() {
+    if (!confirm('Mark this interview as completed?')) return;
+    const r = await fetch(`/api/v1/interviews/${INTERVIEW_ID}/complete`, {method:'POST'});
+    const d = await r.json();
+    if (r.ok) { showToast('Interview marked as completed', 'success'); location.reload(); }
+    else showToast(d.detail || 'Failed', 'error');
+}
+
+async function cancelInterview() {
+    const reason = prompt('Reason for cancellation (required):');
+    if (!reason) return;
+    const r = await fetch(`/api/v1/interviews/${INTERVIEW_ID}/cancel`, {
+        method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({reason})
+    });
+    const d = await r.json();
+    if (r.ok) { showToast('Interview cancelled', 'info'); location.reload(); }
+    else showToast(d.detail || 'Failed', 'error');
+}
+
+async function submitReschedule(e) {
+    e.preventDefault();
+    const form = e.target;
+    const data = Object.fromEntries(new FormData(form).entries());
+    const r = await fetch(`/api/v1/interviews/${INTERVIEW_ID}/reschedule?scheduled_at=${encodeURIComponent(data.scheduled_at)}&reason=${encodeURIComponent(data.reason)}`, {method:'POST'});
+    const d = await r.json();
+    if (r.ok) { showToast('Interview rescheduled', 'success'); location.reload(); }
+    else document.getElementById('action-result').innerHTML = `<span style="color:var(--color-danger);">${d.detail || 'Failed'}</span>`;
+}
+
+async function submitFeedbackForm(e) {
+    e.preventDefault();
+    const form = e.target;
+    const data = Object.fromEntries(new FormData(form).entries());
+    // Convert numeric fields: overall_rating must be int 1-5
+    if (data.overall_rating) {
+        data.overall_rating = parseInt(data.overall_rating, 10);
+    } else {
+        document.getElementById('feedback-result').innerHTML = `<span style="color:var(--color-danger);">Please select an overall rating (1-5 stars)</span>`;
+        return;
+    }
+    ['technical_score','communication_score','culture_fit_score'].forEach(k => {
+        if (data[k] !== '' && data[k] !== undefined && data[k] !== null) {
+            data[k] = parseFloat(data[k]);
+        }
+    });
+    try {
+        const r = await fetch(`/api/v1/interviews/${INTERVIEW_ID}/feedback`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            credentials: 'same-origin',
+            body: JSON.stringify(data)
+        });
+        const d = await r.json();
+        if (r.ok) {
+            showToast('Feedback submitted!', 'success');
+            location.reload();
+        } else {
+            const errorMsg = d.detail ? (typeof d.detail === 'string' ? d.detail : JSON.stringify(d.detail)) : 'Failed to submit feedback';
+            document.getElementById('feedback-result').innerHTML = `<span style="color:var(--color-danger);">${errorMsg}</span>`;
+        }
+    } catch (err) {
+        document.getElementById('feedback-result').innerHTML = `<span style="color:var(--color-danger);">${err.message || 'Network error'}</span>`;
+    }
+}
+
+// Initialize star rating widget (exactly 5 stars)
+document.addEventListener('DOMContentLoaded', () => {
+    initStarRating('star-rating-container', 'overall-rating-input');
+});
+</script>
+{% endblock %}

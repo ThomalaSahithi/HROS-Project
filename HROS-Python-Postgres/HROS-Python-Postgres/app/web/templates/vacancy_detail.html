@@ -1,0 +1,334 @@
+{% extends 'base.html' %}
+{% block content %}
+<header class="top">
+    <div>
+        <p class="eyebrow">VACANCY MANAGEMENT</p>
+        <h1>{{ job.title }}</h1>
+        <p class="muted">{{ job.department or 'No department' }} · {{ job.employment_type or 'Full-time' }}</p>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+        <span class="badge badge-{{ job.status }}">{{ job.status|title }}</span>
+        <a href="/applications?job_id={{ job.id }}" class="button button-ghost">All Applications</a>
+    </div>
+</header>
+
+<!-- Pipeline stats for this vacancy -->
+<div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-bottom:24px;">
+    {% for label, key, cls in [('Applied','submitted','info'),('Review','under_review','warning'),('Shortlisted','shortlisted','accent'),('Interview','interview_scheduled','warning'),('Selected','selected','success'),('Rejected','rejected','danger')] %}
+    <article class="stat-card stat-card--{{ cls }}">
+        <div class="stat-card__label">{{ label }}</div>
+        <div class="stat-card__value">{{ pipeline.get(key, 0) }}</div>
+    </article>
+    {% endfor %}
+</div>
+
+<div style="display:grid;grid-template-columns:2fr 1fr;gap:20px;">
+<!-- Left column -->
+<div>
+    <!-- Job description -->
+    <div class="panel" style="padding:24px;margin-bottom:20px;">
+        <div class="panel-header" style="display:flex;justify-content:space-between;margin-bottom:16px;">
+            <h2>Job Description</h2>
+        </div>
+        <p>{{ job.description or 'No description provided.' }}</p>
+        {% if job.qualifications %}
+        <h3 style="font-size:13px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-top:16px;">Qualifications</h3>
+        <p>{{ job.qualifications }}</p>
+        {% endif %}
+        {% if job.experience_required %}
+        <h3 style="font-size:13px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-top:16px;">Experience Required</h3>
+        <p>{{ job.experience_required }}</p>
+        {% endif %}
+        {% if job.skills_required %}
+        <h3 style="font-size:13px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-top:16px;">Skills</h3>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
+            {% for skill in job.skills_required %}
+            <span class="skill-tag">{{ skill }}</span>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Applications for this vacancy -->
+    <div class="panel" style="padding:24px;">
+        <div class="panel-header" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+            <h2>Candidates ({{ applications|length }})</h2>
+            <div style="display:flex;gap:8px;">
+                <button id="ai-rank-btn" class="button button-ghost" style="font-size:12px;"
+                    data-ai-btn data-endpoint="/api/v1/vacancies/{{ job.id }}/rankings" data-result-container="ai-rank-result" data-method="GET">
+                    🤖 AI Rank Candidates
+                </button>
+                <a href="/screening?vacancy_id={{ job.id }}" class="button button-ghost" style="font-size:12px;">📝 Screening</a>
+            </div>
+        </div>
+        <div id="ai-rank-result"></div>
+        <div class="search-filter-bar">
+            <div class="search-input-wrap">
+                <input type="search" id="app-search" data-search-table="app-table" placeholder="Search candidates…">
+            </div>
+            <select id="status-filter">
+                <option value="">All statuses</option>
+                <option value="submitted">Submitted</option>
+                <option value="under_review">Under Review</option>
+                <option value="shortlisted">Shortlisted</option>
+                <option value="interview_scheduled">Interview Scheduled</option>
+                <option value="selected">Selected</option>
+                <option value="rejected">Rejected</option>
+            </select>
+        </div>
+        {% if applications %}
+        <div class="table-wrapper">
+            <table class="data-table" id="app-table">
+                <thead><tr>
+                    <th>Candidate</th><th>Applied</th><th>Match Score</th><th>Status</th><th>Actions</th>
+                </tr></thead>
+                <tbody>
+                {% for app in applications %}
+                <tr>
+                    <td>
+                        <strong>{{ app.full_name }}</strong>
+                        {% if app.email %}<br><span class="text-muted" style="font-size:11px;">{{ app.email }}</span>{% endif %}
+                    </td>
+                    <td style="white-space:nowrap;">{{ app.applied_at.strftime('%d %b %Y') if app.applied_at else '—' }}</td>
+                    <td>
+                        {% if app.total_score is not none %}
+                        <div style="display:flex;align-items:center;gap:8px;">
+                            <div class="progress-bar" style="width:80px;">
+                                <div class="progress-bar__fill progress-bar__fill--{% if app.total_score >= 70 %}success{% elif app.total_score >= 40 %}warning{% else %}danger{% endif %}"
+                                     style="width:{{ app.total_score }}%"></div>
+                            </div>
+                            <span style="font-size:12px;font-weight:700;">{{ app.total_score|round(0)|int }}%</span>
+                        </div>
+                        {% else %}
+                        <span class="text-muted">Not matched</span>
+                        {% endif %}
+                    </td>
+                    <td><span class="badge badge-{{ app.status }}">{{ app.status|replace('_',' ')|title }}</span></td>
+                    <td style="display:flex;gap:6px;flex-wrap:wrap;">
+                        <a href="/candidates/{{ app.candidate_id }}" class="button button-ghost" style="padding:3px 8px;font-size:11px;">Profile</a>
+                        <a href="/applications/{{ app.id }}" class="button button-ghost" style="padding:3px 8px;font-size:11px;">Detail</a>
+                    </td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Applicant Rankings -->
+    <div class="panel" style="padding:24px;margin-top:20px;">
+        <div class="panel-header" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+            <h2>Applicant Rankings</h2>
+            <div style="display:flex;gap:8px;">
+                <button class="button button-ghost" style="font-size:12px;" onclick="generateRankings()">🏆 Generate Rankings</button>
+                <button class="button button-ghost" style="font-size:12px;" onclick="fetchRankings()">🔄 Refresh</button>
+            </div>
+        </div>
+        <div style="background:rgba(99,102,241,.04);border-radius:6px;padding:10px 14px;margin-bottom:14px;font-size:12px;color:#718096;">
+            ⓘ Rankings are advisory decision-support only. All candidates require qualified HR review.
+        </div>
+        <div id="rankings-container">
+            <div class="empty-state" style="padding:20px;">
+                <div class="empty-state__icon">🏆</div>
+                <div class="empty-state__title" style="font-size:14px;">No rankings yet</div>
+                <div class="empty-state__body" style="font-size:12px;">Generate rankings after calculating candidate matches.</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Right column -->
+<div>
+    <div class="panel" style="padding:20px;margin-bottom:16px;">
+        <h3 style="margin:0 0 12px;">Job Requirements</h3>
+        {% if requirement %}
+        <div class="badge badge-{{ requirement.status }}" style="margin-bottom:12px;">v{{ requirement.version_no }} · {{ requirement.status|title }}</div>
+        {% if requirement.criteria %}
+        <ul style="padding-left:16px;margin:0;font-size:13px;">
+        {% for req in requirement.criteria %}
+            <li style="margin-bottom:6px;">
+                <strong>{{ req.type|replace('_',' ')|title }}:</strong> {{ req.value }}
+                {% if req.mandatory %}<span class="badge badge-submitted" style="font-size:10px;padding:1px 5px;">required</span>{% endif %}
+                <span class="muted" style="font-size:11px;">w={{ req.weight }}</span>
+            </li>
+        {% endfor %}
+        </ul>
+        {% endif %}
+        {% if requirement.status == 'draft' %}
+        <button class="button" style="width:100%;font-size:12px;margin-top:12px;" onclick="approveRequirements()">✓ Approve Requirements</button>
+        {% endif %}
+        {% else %}
+        <p class="muted" style="font-size:12px;">No requirements defined yet.</p>
+        {% endif %}
+
+        <details style="margin-top:14px;">
+            <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--color-accent,#6366f1);">
+                {{ '✏️ Edit Requirements' if requirement else '+ Add Requirements' }}
+            </summary>
+            <div id="req-editor" style="margin-top:12px;">
+                <div id="req-rows"></div>
+                <button type="button" class="button button-ghost" style="font-size:11px;margin-top:8px;" onclick="addReqRow()">+ Add Requirement</button>
+                <button class="button" style="width:100%;margin-top:12px;font-size:12px;" onclick="saveRequirements()">💾 Save as Draft</button>
+            </div>
+        </details>
+    </div>
+
+    <!-- AI Tools -->
+    <div class="panel" style="padding:20px;margin-bottom:16px;">
+        <h3 style="margin:0 0 12px;">🤖 AI Tools</h3>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+            <button id="gen-questions-btn" class="button button-ghost" style="font-size:12px;"
+                data-ai-btn data-endpoint="/api/v1/ai/generate-questions/{{ job.id }}" data-result-container="ai-questions-result">
+                Generate Screening Questions
+            </button>
+        </div>
+        <div id="ai-questions-result" style="margin-top:12px;"></div>
+    </div>
+
+    <!-- Deadline / meta -->
+    <div class="panel" style="padding:20px;">
+        <h3 style="margin:0 0 12px;">Vacancy Info</h3>
+        <dl style="font-size:13px;display:grid;gap:8px;">
+            <dt class="text-muted" style="font-size:11px;">Deadline</dt>
+            <dd style="margin:0;">{{ job.application_deadline or 'Open' }}</dd>
+            <dt class="text-muted" style="font-size:11px;">Employment Type</dt>
+            <dd style="margin:0;">{{ job.employment_type or '—' }}</dd>
+            <dt class="text-muted" style="font-size:11px;">Salary Range</dt>
+            <dd style="margin:0;">{{ job.salary_range or '—' }}</dd>
+        </dl>
+    </div>
+</div>
+</div>
+
+<script>
+const VID = '{{ job.id }}';
+{% if requirement %}
+const REQ_VERSION_ID = '{{ requirement.id }}';
+{% else %}
+const REQ_VERSION_ID = null;
+{% endif %}
+
+// --- Status filter ---
+document.getElementById('status-filter')?.addEventListener('change', e => {
+    const val = e.target.value.toLowerCase();
+    document.querySelectorAll('#app-table tbody tr').forEach(row => {
+        row.style.display = !val || row.textContent.toLowerCase().includes(val) ? '' : 'none';
+    });
+});
+
+// --- Requirements Editor ---
+let reqCounter = 0;
+function addReqRow(type='skill', value='', mandatory=true, weight=1) {
+    reqCounter++;
+    const row = document.createElement('div');
+    row.id = `req-row-${reqCounter}`;
+    row.style.cssText = 'display:grid;grid-template-columns:120px 1fr 60px 60px 30px;gap:6px;align-items:center;margin-bottom:6px;font-size:12px;';
+    row.innerHTML = `
+        <select data-field="type" style="padding:4px;border:1px solid #e2e8f0;border-radius:4px;font-size:11px;">
+            <option value="skill" ${type==='skill'?'selected':''}>Skill</option>
+            <option value="experience_years" ${type==='experience_years'?'selected':''}>Experience</option>
+            <option value="qualification" ${type==='qualification'?'selected':''}>Qualification</option>
+            <option value="certification" ${type==='certification'?'selected':''}>Certification</option>
+        </select>
+        <input data-field="value" type="text" placeholder="e.g. BLS Certification" value="${value}" style="padding:4px 8px;border:1px solid #e2e8f0;border-radius:4px;font-size:11px;">
+        <label style="display:flex;align-items:center;gap:3px;font-size:10px;"><input data-field="mandatory" type="checkbox" ${mandatory?'checked':''}> Req</label>
+        <input data-field="weight" type="number" min="0.1" max="100" step="0.1" value="${weight}" style="padding:4px;border:1px solid #e2e8f0;border-radius:4px;font-size:11px;width:50px;">
+        <button onclick="this.parentElement.remove()" style="background:none;border:none;cursor:pointer;color:#e53e3e;font-size:16px;" title="Remove">×</button>
+    `;
+    document.getElementById('req-rows').appendChild(row);
+}
+
+// Pre-populate from existing requirements
+{% if requirement and requirement.criteria %}
+{% for req in requirement.criteria %}
+addReqRow('{{ req.type }}', '{{ req.value|replace("'", "\\'") }}', {{ 'true' if req.mandatory else 'false' }}, {{ req.weight }});
+{% endfor %}
+{% else %}
+addReqRow();
+{% endif %}
+
+async function saveRequirements() {
+    const rows = document.querySelectorAll('#req-rows > div');
+    const requirements = [];
+    rows.forEach(row => {
+        const type = row.querySelector('[data-field="type"]').value;
+        const value = row.querySelector('[data-field="value"]').value.trim();
+        const mandatory = row.querySelector('[data-field="mandatory"]').checked;
+        const weight = parseFloat(row.querySelector('[data-field="weight"]').value) || 1;
+        if (value) requirements.push({type, value, mandatory, weight});
+    });
+    if (!requirements.length) { showToast('Add at least one requirement.', 'error'); return; }
+    try {
+        const r = await fetch(`/api/v1/vacancies/${VID}/requirements/draft`, {
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({requirements}),
+        });
+        if (!r.ok) throw new Error((await r.json()).detail || 'Failed');
+        showToast('Requirements saved as draft.', 'success');
+        setTimeout(() => location.reload(), 1200);
+    } catch(e) { showToast(e.message, 'error'); }
+}
+
+async function approveRequirements() {
+    if (!REQ_VERSION_ID) { showToast('No draft to approve.', 'error'); return; }
+    try {
+        const r = await fetch(`/api/v1/vacancies/${VID}/requirements/${REQ_VERSION_ID}/approve`, {method: 'POST'});
+        if (!r.ok) throw new Error((await r.json()).detail || 'Failed');
+        showToast('Requirements approved!', 'success');
+        setTimeout(() => location.reload(), 1200);
+    } catch(e) { showToast(e.message, 'error'); }
+}
+
+// --- Rankings ---
+async function generateRankings() {
+    try {
+        const r = await fetch(`/api/v1/vacancies/${VID}/rankings/generate`, {method: 'POST'});
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.detail || 'Failed');
+        showToast('Ranking queued. Refresh in a moment.', 'success');
+    } catch(e) { showToast(e.message, 'error'); }
+}
+
+async function fetchRankings() {
+    const container = document.getElementById('rankings-container');
+    container.innerHTML = '<p style="text-align:center;color:#718096;font-size:13px;">Loading rankings…</p>';
+    try {
+        const r = await fetch(`/api/v1/vacancies/${VID}/rankings`);
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.detail || 'Failed');
+        const rankings = d.rankings || [];
+        if (!rankings.length) {
+            container.innerHTML = '<p style="text-align:center;color:#718096;font-size:13px;">No rankings available yet.</p>';
+            return;
+        }
+        let html = `<div class="table-wrapper"><table class="data-table"><thead><tr>
+            <th>#</th><th>Candidate</th><th>Match</th><th>Screening</th><th>Composite</th><th>Status</th><th>Actions</th>
+        </tr></thead><tbody>`;
+        rankings.forEach(c => {
+            const pos = c.position ?? '—';
+            const match = c.match_score != null ? `${Math.round(c.match_score)}%` : '—';
+            const screen = c.screening_status ? c.screening_status.replace(/_/g,' ') : '—';
+            const composite = c.ranking_score != null ? `${Math.round(c.ranking_score)}%` : '—';
+            const status = c.ranking_status === 'ranked' ? '<span class="badge badge-selected">Ranked</span>' : '<span class="badge badge-submitted">Unranked</span>';
+            html += `<tr>
+                <td style="font-weight:700;">${pos}</td>
+                <td><strong>${c.candidate_name||'—'}</strong></td>
+                <td>${match}</td><td>${screen}</td><td style="font-weight:700;">${composite}</td>
+                <td>${status}</td>
+                <td><a href="/applications/${c.application_id}" class="button button-ghost" style="padding:3px 8px;font-size:11px;">View</a></td>
+            </tr>`;
+        });
+        html += '</tbody></table></div>';
+        container.innerHTML = html;
+    } catch(e) {
+        container.innerHTML = `<p style="color:#e53e3e;font-size:13px;">Error: ${e.message}</p>`;
+    }
+}
+
+// Auto-load rankings on page load
+fetchRankings();
+</script>
+{% endblock %}

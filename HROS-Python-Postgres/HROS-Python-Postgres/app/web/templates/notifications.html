@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% block content %}
+<header class="top">
+    <div>
+        <p class="eyebrow">NOTIFICATIONS</p>
+        <h1>Your Notifications</h1>
+        <p class="muted">Stay informed about your recruitment activities.</p>
+    </div>
+    <form method="post" action="/api/v1/notifications/read-all" id="read-all-form">
+        <button class="button button-ghost" type="submit">Mark all read</button>
+    </form>
+</header>
+
+{% if notifications %}
+<div class="panel" style="padding:0;">
+    {% for notif in notifications %}
+    <div style="padding:16px 20px;border-bottom:1px solid var(--color-border);display:flex;gap:14px;align-items:flex-start;background:{% if not notif.is_read %}#f8feff{% else %}#fff{% endif %};">
+        <span style="font-size:22px;flex-shrink:0;">
+            {% if notif.notification_type == 'interview_scheduled' %}🗓
+            {% elif notif.notification_type == 'application_update' %}📋
+            {% elif notif.notification_type == 'screening_invite' %}📝
+            {% elif notif.notification_type == 'offer_received' %}🎉
+            {% elif notif.notification_type == 'hr_decision' %}⚖️
+            {% else %}🔔{% endif %}
+        </span>
+        <div style="flex:1;min-width:0;">
+            <div style="font-weight:{% if not notif.is_read %}700{% else %}500{% endif %};font-size:14px;">{{ notif.title }}</div>
+            {% if notif.body %}<p style="margin:4px 0 0;font-size:13px;color:#718096;">{{ notif.body }}</p>{% endif %}
+            <time style="font-size:11px;color:#a0aec0;">{{ notif.created_at.strftime('%d %b %Y %H:%M') if notif.created_at else '' }}</time>
+        </div>
+        {% if not notif.is_read %}
+        <button onclick="markRead('{{ notif.id }}',this)" class="button button-ghost" style="font-size:11px;padding:3px 8px;flex-shrink:0;">Mark read</button>
+        {% endif %}
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="empty-state">
+    <div class="empty-state__icon">🔔</div>
+    <div class="empty-state__title">No notifications</div>
+    <div class="empty-state__body">You're all caught up! Notifications will appear here.</div>
+</div>
+{% endif %}
+
+<script>
+document.getElementById('read-all-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    await fetch('/api/v1/notifications/read-all', {method:'POST'});
+    location.reload();
+});
+async function markRead(id, btn) {
+    await fetch(`/api/v1/notifications/${id}/read`, {method:'PATCH'});
+    btn.closest('div[style]').style.background = '#fff';
+    btn.remove();
+    showToast('Marked as read', 'info');
+}
+</script>
+{% endblock %}

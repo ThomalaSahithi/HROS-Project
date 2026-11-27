@@ -1,0 +1,461 @@
+{% extends 'base.html' %}
+{% block content %}
+<header class="top">
+  <div>
+    <p class="eyebrow">APPLICATION DETAIL</p>
+    <h1>{{ app.candidate_name }}</h1>
+    <p class="muted">Applied for <strong>{{ app.job_title }}</strong>{% if app.department %} · {{ app.department }}{% endif %}</p>
+  </div>
+  <div class="header-actions">
+    <span class="badge badge-{{ app.status | replace('_','-') }}">{{ app.status | replace('_',' ') | title }}</span>
+    <a href="/applications" class="button outline">← Back</a>
+  </div>
+</header>
+
+{# ── Top stats strip ── #}
+<div class="stat-strip">
+  <div class="stat-item">
+    <span class="stat-label">Applied</span>
+    <span class="stat-value">{{ app.applied_at.strftime('%d %b %Y') if app.applied_at else '—' }}</span>
+  </div>
+  <div class="stat-item">
+    <span class="stat-label">Last updated</span>
+    <span class="stat-value">{{ app.updated_at.strftime('%d %b %Y') if app.updated_at else '—' }}</span>
+  </div>
+  <div class="stat-item">
+    <span class="stat-label">Match score</span>
+    <span class="stat-value">{% if match %}{{ match.total_score | int }}%{% else %}—{% endif %}</span>
+  </div>
+  <div class="stat-item">
+    <span class="stat-label">Screening</span>
+    <span class="stat-value">{{ screening.status | replace('_',' ') | title if screening else 'Not started' }}</span>
+  </div>
+</div>
+
+<div class="detail-grid">
+
+  {# ── Left column ── #}
+  <div class="detail-main">
+
+    {# Resume section #}
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Resume</h2>
+        {% if not resume or resume.status == 'failed' %}
+          <a href="/applications/{{ app.id }}/upload-resume" class="button primary small">Upload resume</a>
+        {% endif %}
+      </div>
+      {% if resume %}
+        <div class="resume-status-card">
+          <div class="resume-icon">📄</div>
+          <div class="resume-info">
+            <strong>{{ resume.filename }}</strong>
+            <span class="badge badge-{{ resume.status }}">{{ resume.status | replace('_',' ') | title }}</span>
+            {% if resume.uploaded_at %}
+              <small class="muted">Uploaded {{ resume.uploaded_at.strftime('%d %b %Y %H:%M') }}</small>
+            {% endif %}
+          </div>
+          {% if resume.status == 'parsed' %}
+            <span class="pill success">✓ AI parsed</span>
+          {% elif resume.status == 'pending' or resume.status == 'queued' %}
+            <span class="pill warning">⏳ Processing…</span>
+          {% elif resume.status == 'failed' %}
+            <span class="pill danger">✗ Parse failed</span>
+          {% endif %}
+        </div>
+        {% if resume.status == 'failed' %}
+          <a href="/applications/{{ app.id }}/upload-resume" class="button small mt-2">Re-upload resume</a>
+        {% endif %}
+      {% else %}
+        <div class="empty-state small">
+          <p>No resume uploaded yet.</p>
+          <a href="/applications/{{ app.id }}/upload-resume" class="button primary small">Upload resume</a>
+        </div>
+      {% endif %}
+    </section>
+
+    {# Extracted profile #}
+    {% if profile %}
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Extracted Profile</h2>
+        <span class="pill info">🤖 AI Parsed</span>
+      </div>
+
+      {# Contact info #}
+      {% set p_name = profile.full_name or (profile.contact_info.name if profile.contact_info else '') %}
+      {% set p_email = profile.email or (profile.contact_info.email if profile.contact_info else '') %}
+      {% set p_phone = profile.phone or (profile.contact_info.phone if profile.contact_info else '') %}
+      {% if p_name or p_email or p_phone %}
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px;padding:12px;background:rgba(99,102,241,.04);border-radius:8px;">
+        {% if p_name %}<div><small class="muted" style="display:block;font-size:11px;">Name</small><strong>{{ p_name }}</strong></div>{% endif %}
+        {% if p_email %}<div><small class="muted" style="display:block;font-size:11px;">Email</small>{{ p_email }}</div>{% endif %}
+        {% if p_phone %}<div><small class="muted" style="display:block;font-size:11px;">Phone</small>{{ p_phone }}</div>{% endif %}
+        {% if profile.total_experience_years or profile.experience_years %}
+        <div><small class="muted" style="display:block;font-size:11px;">Experience</small><strong>{{ profile.total_experience_years or profile.experience_years }}</strong> years</div>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      {# Skills with verification #}
+      {% if candidate_skills %}
+      <div class="skills-section" style="margin-bottom:16px;">
+        <h4 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-bottom:8px;">Skills ({{ candidate_skills|length }})</h4>
+        <div class="skill-tags" style="display:flex;flex-wrap:wrap;gap:6px;">
+          {% for skill in candidate_skills %}
+          <span class="skill-tag {% if skill.verification_status == 'verified' %}match{% elif skill.verification_status == 'rejected' %}gap{% endif %}"
+                style="display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:12px;font-size:12px;"
+                id="skill-{{ skill.id }}">
+            {{ skill.display_name }}
+            {% if skill.verification_status == 'verified' %}
+              <span title="Verified" style="color:#38a169;">✓</span>
+            {% elif skill.verification_status == 'rejected' %}
+              <span title="Rejected" style="color:#e53e3e;">✗</span>
+            {% elif principal.is_hr %}
+              <button onclick="verifySkill('{{ skill.id }}','verified')" style="background:none;border:none;cursor:pointer;padding:0;font-size:14px;" title="Verify">✓</button>
+              <button onclick="verifySkill('{{ skill.id }}','rejected')" style="background:none;border:none;cursor:pointer;padding:0;font-size:14px;" title="Reject">✗</button>
+            {% else %}
+              <span style="color:#a0aec0;font-size:10px;">unverified</span>
+            {% endif %}
+          </span>
+          {% endfor %}
+        </div>
+      </div>
+      {% elif profile.skills %}
+      <div class="skills-section" style="margin-bottom:16px;">
+        <h4 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-bottom:8px;">Extracted Skills</h4>
+        <div class="skill-tags" style="display:flex;flex-wrap:wrap;gap:6px;">
+          {% for skill in profile.skills %}
+          <span class="skill-tag" style="padding:4px 10px;border-radius:12px;font-size:12px;">
+            {% if skill is mapping %}{{ skill.name or skill.value or skill }}{% else %}{{ skill }}{% endif %}
+          </span>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      {# Education #}
+      {% if profile.education %}
+      <div style="margin-bottom:16px;">
+        <h4 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-bottom:8px;">Education</h4>
+        {% for edu in profile.education if edu is mapping %}
+        <div style="padding:8px 12px;background:#f7fafc;border-radius:6px;margin-bottom:6px;font-size:13px;">
+          <strong>{{ edu.degree or edu.title or '' }}</strong>
+          {% if edu.field %} in {{ edu.field }}{% endif %}
+          {% if edu.institution %}<br><span class="muted">{{ edu.institution }}</span>{% endif %}
+          {% if edu.year or edu.graduation_year %}<span class="muted"> · {{ edu.year or edu.graduation_year }}</span>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {# Experience #}
+      {% if profile.experience %}
+      <div style="margin-bottom:16px;">
+        <h4 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-bottom:8px;">Experience</h4>
+        {% for exp in profile.experience if exp is mapping %}
+        <div style="padding:8px 12px;background:#f7fafc;border-radius:6px;margin-bottom:6px;font-size:13px;">
+          <strong>{{ exp.title or exp.role or '' }}</strong>
+          {% if exp.company or exp.organization %} at {{ exp.company or exp.organization }}{% endif %}
+          {% if exp.duration %}<span class="muted"> · {{ exp.duration }}</span>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {# Certifications #}
+      {% if profile.certifications or profile.certifications_text %}
+      <div>
+        <h4 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-bottom:8px;">Certifications</h4>
+        {% if profile.certifications %}
+          {% for cert in profile.certifications %}
+          <div style="padding:4px 0;font-size:13px;">
+            {% if cert is mapping %}{{ cert.name or cert.title or cert }}{% else %}{{ cert }}{% endif %}
+          </div>
+          {% endfor %}
+        {% elif profile.certifications_text %}
+          <p style="font-size:13px;">{{ profile.certifications_text }}</p>
+        {% endif %}
+      </div>
+      {% endif %}
+
+    </section>
+    {% endif %}
+
+    {# Match analysis #}
+    {% if match %}
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Match analysis</h2>
+        <span class="score-badge {% if match.total_score >= 70 %}green{% elif match.total_score >= 40 %}amber{% else %}red{% endif %}">
+          {{ match.total_score | int }}%
+        </span>
+      </div>
+      <div class="match-score-bar-wrap">
+        <div class="match-score-bar" style="width: {{ match.total_score | int }}%"></div>
+      </div>
+      {% if match.component_scores and match.component_scores is mapping %}
+        <div class="component-scores">
+          {% for key, val in match.component_scores.items() %}
+            <div class="component-score-row">
+              <span>{{ key | replace('_',' ') | title }}</span>
+              {% if val is mapping %}
+                <span class="muted small">Configured</span>
+              {% elif val is number %}
+                <div class="mini-bar"><div style="width:{{ [0, [100, val]|min]|max }}%"></div></div>
+                <span>{{ val | round(1) }}%</span>
+              {% else %}
+                <span>{{ val }}</span>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+      {% if match.get('component_scores') and match.component_scores is mapping %}
+        <div class="skills-section">
+          <h4>✓ Component Scores</h4>
+          <div class="skill-tags">
+            {% for key, val in match.component_scores.items() %}
+            <span class="skill-tag match">
+              {% if val is mapping %}
+                {{ key | replace('_',' ') | title }}: Configured
+              {% elif val is number %}
+                {{ key | replace('_',' ') | title }}: {{ val | round(1) }}%
+              {% else %}
+                {{ key | replace('_',' ') | title }}: {{ val }}
+              {% endif %}
+            </span>
+            {% endfor %}
+          </div>
+        </div>
+      {% endif %}
+      {% if match.gaps %}
+        <details class="collapsible mt-3">
+          <summary>View raw match details</summary>
+          <pre class="code-block mt-2">{{ match.gaps | tojson(indent=2) if (match.gaps is mapping or (match.gaps is iterable and match.gaps is not string)) else match.gaps }}</pre>
+        </details>
+      {% elif match %}
+        <details class="collapsible mt-3">
+          <summary>View raw match details</summary>
+          <pre class="code-block mt-2">{{ match | tojson(indent=2) if match is mapping else match }}</pre>
+        </details>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {# Screening summary #}
+    {% if screening %}
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Screening assessment</h2>
+        <span class="badge badge-{{ screening.status }}">{{ screening.status | replace('_',' ') | title }}</span>
+      </div>
+      {% if screening.get('evaluation') and screening.evaluation is mapping and screening.evaluation.get('summary') %}
+        <div class="ai-block">
+          <span class="ai-label">🤖 AI Summary</span>
+          <p>{{ screening.evaluation.summary }}</p>
+        </div>
+      {% endif %}
+      {% if screening.evaluation %}
+        <details class="collapsible">
+          <summary>Full evaluation</summary>
+          <pre class="code-block">{{ screening.evaluation | tojson(indent=2) }}</pre>
+        </details>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {# Interview timeline #}
+    {% if interviews %}
+    <section class="panel">
+      <h2>Interviews</h2>
+      <div class="timeline">
+        {% for iv in interviews %}
+        <div class="timeline-item">
+          <div class="timeline-dot {% if iv.interview_status == 'completed' %}done{% elif iv.interview_status == 'cancelled' %}cancelled{% else %}upcoming{% endif %}"></div>
+          <div class="timeline-content">
+            <div class="timeline-title">
+              Round {{ iv.interview_round }} — {{ iv.interview_mode | replace('_',' ') | title }}
+              <span class="badge badge-{{ iv.interview_status }}">{{ iv.interview_status | replace('_',' ') | title }}</span>
+            </div>
+            <div class="timeline-meta">
+              {% if iv.scheduled_at %}{{ iv.scheduled_at.strftime('%d %b %Y, %H:%M') }}{% endif %}
+              {% if iv.duration_minutes %} · {{ iv.duration_minutes }} min{% endif %}
+            </div>
+            {% if iv.meeting_link %}
+              <a href="{{ iv.meeting_link }}" class="link-small" target="_blank" rel="noopener">Join meeting ↗</a>
+            {% endif %}
+            <a href="/interviews/{{ iv.id }}" class="link-small">View details →</a>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    {# Audit timeline #}
+    {% if timeline %}
+    <section class="panel">
+      <h2>Activity timeline</h2>
+      <div class="timeline">
+        {% for event in timeline %}
+        <div class="timeline-item">
+          <div class="timeline-dot"></div>
+          <div class="timeline-content">
+            <div class="timeline-title">{{ event.action | replace('_',' ') | title }}</div>
+            {% if event.reason %}<p class="muted small">{{ event.reason }}</p>{% endif %}
+            <div class="timeline-meta">{{ event.created_at.strftime('%d %b %Y %H:%M') if event.created_at else '' }}</div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+  </div>
+
+  {# ── Right sidebar ── #}
+  <aside class="detail-sidebar">
+
+    {# HR action panel #}
+    {% if principal.is_hr %}
+    <section class="panel">
+      <h3>HR decision</h3>
+      <div class="form-group">
+        <label>Update status</label>
+        <select id="status-select" class="form-control">
+          {% for s in ['submitted','under_review','shortlisted','interview_scheduled','selected','rejected','withdrawn'] %}
+            <option value="{{ s }}" {% if s == app.status %}selected{% endif %}>{{ s | replace('_',' ') | title }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Reason / note</label>
+        <textarea id="status-reason" class="form-control" rows="3" placeholder="Optional reason for this decision…"></textarea>
+      </div>
+      <button class="button primary full-width" onclick="updateApplicationStatus('{{ app.id }}')">Save decision</button>
+    </section>
+
+    {# AI tools #}
+    <section class="panel">
+      <h3>AI tools</h3>
+      {% if resume and resume.status == 'uploaded' %}
+        <button class="button outline full-width mb-2" onclick="parseResume('{{ resume.id }}')">🤖 Parse resume</button>
+      {% endif %}
+      <button class="button outline full-width mb-2" onclick="generateScreeningSummary('{{ app.id }}')">📋 Generate screening summary</button>
+      <button class="button outline full-width" onclick="generateQuestions('{{ app.id }}')">💬 Generate interview questions</button>
+      <div id="ai-output" class="ai-block mt-2 hidden"></div>
+    </section>
+    {% endif %}
+
+    {# Candidate info #}
+    <section class="panel">
+      <h3>Candidate</h3>
+      <dl class="detail-list">
+        <dt>Name</dt><dd>{{ app.candidate_name }}</dd>
+        <dt>Email</dt><dd><a href="mailto:{{ app.candidate_email }}">{{ app.candidate_email }}</a></dd>
+      </dl>
+      {% if principal.is_hr %}
+        <a href="/candidates/{{ app.candidate_id }}" class="button outline full-width small mt-2">Full profile →</a>
+      {% endif %}
+    </section>
+
+    {# Vacancy info #}
+    <section class="panel">
+      <h3>Vacancy</h3>
+      <dl class="detail-list">
+        <dt>Title</dt><dd>{{ app.job_title }}</dd>
+        {% if app.department %}<dt>Department</dt><dd>{{ app.department }}</dd>{% endif %}
+      </dl>
+      {% if principal.is_hr %}
+        <a href="/vacancies/{{ app.job_id }}" class="button outline full-width small mt-2">View vacancy →</a>
+      {% endif %}
+    </section>
+
+  </aside>
+
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+async function updateApplicationStatus(appId) {
+  const status = document.getElementById('status-select').value;
+  const reason = document.getElementById('status-reason').value;
+  try {
+    const r = await fetch(`/api/v1/applications/${appId}`, {
+      method: 'PATCH',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({status, reason}),
+    });
+    if (!r.ok) throw new Error((await r.json()).detail || 'Update failed');
+    showToast('Application status updated.', 'success');
+    setTimeout(() => location.reload(), 1200);
+  } catch (e) {
+    showToast(e.message, 'error');
+  }
+}
+
+async function parseResume(resumeId) {
+  try {
+    const r = await fetch(`/api/v1/resumes/${resumeId}/complete-upload`, {method:'POST'});
+    if (!r.ok) throw new Error((await r.json()).detail || 'Failed');
+    showToast('Resume queued for AI parsing.', 'success');
+  } catch(e) { showToast(e.message, 'error'); }
+}
+
+async function generateScreeningSummary(appId) {
+  const out = document.getElementById('ai-output');
+  out.classList.remove('hidden');
+  out.textContent = '⏳ Generating summary…';
+  try {
+    const r = await fetch(`/api/v1/ai/screening-summary`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({application_id: appId}),
+    });
+    const data = await r.json();
+    out.textContent = data.summary || JSON.stringify(data, null, 2);
+  } catch(e) { out.textContent = 'Error: ' + e.message; }
+}
+
+async function generateQuestions(appId) {
+  const out = document.getElementById('ai-output');
+  out.classList.remove('hidden');
+  out.textContent = '⏳ Generating questions…';
+  try {
+    const r = await fetch(`/api/v1/ai/generate-questions`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({application_id: appId}),
+    });
+    const data = await r.json();
+    if (data.questions) {
+      out.innerHTML = '<ul>' + data.questions.map(q => `<li>${q}</li>`).join('') + '</ul>';
+    } else {
+      out.textContent = JSON.stringify(data, null, 2);
+    }
+  } catch(e) { out.textContent = 'Error: ' + e.message; }
+}
+async function verifySkill(skillId, status) {
+  try {
+    const r = await fetch(`/api/v1/skills/${skillId}/verify`, {
+      method: 'PATCH',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({status}),
+    });
+    if (!r.ok) throw new Error((await r.json()).detail || 'Failed');
+    showToast(`Skill ${status}.`, 'success');
+    const el = document.getElementById(`skill-${skillId}`);
+    if (el) {
+      el.querySelectorAll('button').forEach(b => b.remove());
+      const icon = document.createElement('span');
+      icon.style.color = status === 'verified' ? '#38a169' : '#e53e3e';
+      icon.textContent = status === 'verified' ? '✓' : '✗';
+      el.appendChild(icon);
+      el.className = `skill-tag ${status === 'verified' ? 'match' : 'gap'}`;
+    }
+  } catch (e) { showToast(e.message, 'error'); }
+}
+</script>
+{% endblock %}

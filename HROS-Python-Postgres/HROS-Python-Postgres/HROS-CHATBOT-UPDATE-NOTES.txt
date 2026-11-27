@@ -1,0 +1,21 @@
+HROS CHATGPT-STYLE ASSISTANT AND RECRUITMENT UPDATE
+
+Included changes:
+- The Ask HROS launcher opens the full-screen assistant overlay with one click.
+- The overlay has PostgreSQL-backed recent chats and New chat.
+- The signed-in profile area at the bottom-left opens a small Settings menu with appearance toggle and Sign out.
+- Application submission and already-applied notices return to Open vacancies instead of navigating away to My applications.
+- The assistant now provides professional deterministic answers for vacancy discovery, application tracking, and the recruitment process.
+- Optional OpenAI-compatible chat completion support uses OPENAI_API_KEY and OPENAI_MODEL from the existing application settings.
+- Assistant answers are instructed to use authorized HROS database context and not invent recruitment facts.
+
+LLM CONFIGURATION (when the API key is available):
+1. Add these values to the existing local .env file (do not replace the rest of .env):
+   OPENAI_API_KEY=your_key_here
+   OPENAI_MODEL=gpt-4o-mini
+2. Rebuild/restart the API service:
+   docker compose up --build -d api
+3. Never commit or share the .env file. Do not paste the API key into chat.
+
+No database migration is required. Existing PostgreSQL volumes and records are retained.
+The archive intentionally excludes .env and Python cache files.

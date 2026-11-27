@@ -1,0 +1,871 @@
+"use client";
+
+import { useState } from "react";
+
+type ScreeningRecord = {
+  id: string;
+  status: string;
+  submitted_at?: string | null;
+  evaluation?: unknown;
+};
+
+type Question = {
+  id: string;
+  text: string;
+  answer_type: "short_text" | "long_text" | "multiple_choice" | "yes_no" | "numeric";
+  required: boolean;
+  options?: string[];
+  rubric?: Record<string, unknown>;
+  max_score?: number;
+};
+
+type Props = {
+  applicationId: string;
+  vacancyId: string;
+  candidateName: string;
+  screening?: ScreeningRecord | null;
+};
+
+const starterQuestions: Question[] = [
+  {
+    id: "experience",
+    text: "Describe your relevant professional experience for this position.",
+    answer_type: "long_text",
+    required: true,
+    rubric: {},
+    max_score: 5,
+  },
+  {
+    id: "qualification",
+    text: "What qualifications or certifications are relevant to this position?",
+    answer_type: "long_text",
+    required: true,
+    rubric: {},
+    max_score: 5,
+  },
+  {
+    id: "availability",
+    text: "Are you available to work the schedule described for this position?",
+    answer_type: "yes_no",
+    required: true,
+    rubric: {},
+    max_score: 5,
+  },
+];
+
+async function postAction(body: Record<string, unknown>) {
+  const response = await fetch("/api/recruiter/screenings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(
+      typeof data.detail === "string"
+        ? data.detail
+        : typeof data.error === "string"
+          ? data.error
+          : "The screening request failed."
+    );
+  }
+  return data;
+}
+
+
+function displayLabel(value: string) {
+  const acronyms: Record<string, string> = {
+    hr: "HR",
+    id: "ID",
+  };
+
+  return value
+    .replace(/_/g, " ")
+    .replace(/\b\w+/g, (word) => acronyms[word.toLowerCase()] ?? word.charAt(0).toUpperCase() + word.slice(1));
+}
+
+function StructuredData({
+  value,
+  label,
+}: {
+  value: unknown;
+  label?: string;
+}) {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+
+  if (Array.isArray(value)) {
+    return (
+      <div className="space-y-3">
+        {label && <h5 className="text-sm font-semibold text-slate-800">{label}</h5>}
+        {value.length === 0 ? (
+          <p className="text-sm text-slate-500">No records available.</p>
+        ) : (
+          value.map((item, index) => (
+            <div
+              key={index}
+              className="rounded-xl border border-slate-200 bg-white p-4"
+            >
+              <StructuredData value={item} label={`Record ${index + 1}`} />
+            </div>
+          ))
+        )}
+      </div>
+    );
+  }
+
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const entries = Object.entries(record);
+    const requiresHumanReview =
+      record.human_decision_required === true ||
+      record.provisional === true ||
+      String(record.screening_status ?? "").toLowerCase() === "needs_hr_review";
+
+    return (
+      <div className="space-y-3">
+        {label && <h5 className="text-sm font-semibold text-slate-800">{label}</h5>}
+
+        {requiresHumanReview && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+            <p className="text-sm font-semibold text-amber-900">
+              Human HR review required
+            </p>
+            <p className="mt-1 text-xs text-amber-800">
+              This result is provisional and must not be treated as an automatic hiring decision.
+            </p>
+          </div>
+        )}
+
+        {entries.length === 0 ? (
+          <p className="text-sm text-slate-500">No details available.</p>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {entries.map(([key, item]) => (
+              <div
+                key={key}
+                className="min-w-0 rounded-lg bg-slate-50 p-3"
+              >
+                <StructuredData value={item} label={displayLabel(key)} />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-w-0">
+      {label && (
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+          {label}
+        </p>
+      )}
+      <p className="mt-1 break-words text-sm text-slate-800">
+        {typeof value === "boolean" ? (value ? "Yes" : "No") : String(value)}
+      </p>
+    </div>
+  );
+}
+function ScreeningEvaluation({ value }: { value: unknown }) {
+  const record = asRecord(value);
+
+  if (!record) {
+    return <StructuredData value={value} label="Evaluation details" />;
+  }
+
+  const items = Array.isArray(record.review_items)
+    ? record.review_items
+    : Array.isArray(record.items)
+      ? record.items
+      : Array.isArray(record.evaluation_items)
+        ? record.evaluation_items
+        : [];
+
+  const status = String(record.status ?? "Evaluation available");
+  const decision = record.decision ? String(record.decision) : null;
+  const answered = record.answered_count;
+  const total = record.question_count;
+
+  const knownKeys = new Set([
+    "status",
+    "decision",
+    "answered_count",
+    "question_count",
+    "review_items",
+    "items",
+    "evaluation_items",
+  ]);
+
+  const additionalDetails = Object.fromEntries(
+    Object.entries(record).filter(([key]) => !knownKeys.has(key))
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">
+              Assessment status
+            </p>
+            <p className="mt-1 text-lg font-bold text-amber-950">
+              {displayLabel(status)}
+            </p>
+          </div>
+          <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
+            HR review required
+          </span>
+        </div>
+
+        {(answered !== undefined || total !== undefined) && (
+          <p className="mt-3 text-sm text-amber-900">
+            Questions answered: {String(answered ?? "—")} / {String(total ?? "—")}
+          </p>
+        )}
+
+        {decision && (
+          <p className="mt-2 text-sm text-amber-900">
+            Assessment outcome: {displayLabel(decision)}
+          </p>
+        )}
+      </div>
+
+      {items.length > 0 && (
+        <div className="space-y-3">
+          <h5 className="text-sm font-semibold text-slate-900">
+            Question-by-question review
+          </h5>
+
+          {items.map((item, index) => {
+            const question = asRecord(item);
+
+            if (!question) {
+              return (
+                <div key={index} className="rounded-xl border border-slate-200 p-4">
+                  <StructuredData value={item} />
+                </div>
+              );
+            }
+
+            const questionName = String(
+              question.question ??
+              question.question_text ??
+              question.question_id ??
+              `Question ${index + 1}`
+            );
+
+            const reason = question.reason;
+            const answerPreserved = question.answer_preserved;
+            const humanReview = question.human_review_required;
+
+            const hiddenKeys = new Set([
+              "question",
+              "question_text",
+              "question_id",
+              "reason",
+              "answer_preserved",
+              "human_review_required",
+            ]);
+
+            const remaining = Object.fromEntries(
+              Object.entries(question).filter(([key]) => !hiddenKeys.has(key))
+            );
+
+            return (
+              <article
+                key={index}
+                className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <h6 className="font-semibold text-slate-900">
+                    {displayLabel(questionName)}
+                  </h6>
+                  {humanReview === true && (
+                    <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">
+                      HR assessment needed
+                    </span>
+                  )}
+                </div>
+
+                {reason !== undefined && reason !== null && (
+                  <p className="mt-3 text-sm leading-6 text-slate-700">
+                    {String(reason)}
+                  </p>
+                )}
+
+                {answerPreserved !== undefined && (
+                  <p className="mt-3 text-xs text-slate-600">
+                    Candidate answer preserved: {answerPreserved === true ? "Yes" : "No"}
+                  </p>
+                )}
+
+                {Object.keys(remaining).length > 0 && (
+                  <div className="mt-3 border-t border-slate-100 pt-3">
+                    <StructuredData value={remaining} />
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {Object.keys(additionalDetails).length > 0 && (
+        <div className="rounded-xl bg-slate-50 p-4">
+          <StructuredData value={additionalDetails} label="Additional evaluation details" />
+        </div>
+      )}
+
+      {items.length === 0 && (
+        <p className="text-sm text-slate-500">
+          No individual question review records were returned.
+        </p>
+      )}
+    </div>
+  );
+}
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function RankingCards({ value, applicationId }: { value: unknown; applicationId: string }) {
+  const response = asRecord(value);
+  const records = Array.isArray(response?.rankings)
+    ? response.rankings
+    : Array.isArray(value)
+      ? value
+      : [];
+
+  const candidateRecords = records.filter(
+    (item) => asRecord(item)?.application_id === applicationId
+  );
+
+  if (candidateRecords.length === 0) {
+    return (
+      <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
+        No candidate ranking records are available for this vacancy.
+      </p>
+    );
+  }
+
+  return (
+    <div className="mt-5 space-y-4">
+      {typeof response?.vacancy_id === "string" && (
+        <p className="text-xs text-slate-500">
+          Vacancy ID: {response.vacancy_id}
+        </p>
+      )}
+
+      {candidateRecords.map((item, index) => {
+        const record = asRecord(item);
+        if (!record) return null;
+
+        const components = asRecord(record.component_scores);
+        const gaps = asRecord(record.gaps);
+        const vector = asRecord(components?.vector_similarity);
+
+        const matched = Array.isArray(gaps?.matched) ? gaps.matched : [];
+        const missing = Array.isArray(gaps?.missing_mandatory)
+          ? gaps.missing_mandatory
+          : [];
+        const partial = Array.isArray(gaps?.partial_or_unknown)
+          ? gaps.partial_or_unknown
+          : [];
+        const warnings = Array.isArray(record.warnings)
+          ? record.warnings
+          : [];
+
+        const requiresReview =
+          record.human_decision_required === true ||
+          record.provisional === true ||
+          String(record.screening_status ?? "").toLowerCase() === "needs_hr_review";
+
+        const score =
+          typeof record.match_score === "number"
+            ? record.match_score
+            : null;
+
+        return (
+          <article
+            key={String(record.application_id ?? index)}
+            className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 p-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Candidate ranking · Position {String(record.position ?? index + 1)}
+                </p>
+                <h5 className="mt-1 text-lg font-bold text-slate-900">
+                  {String(record.candidate_name ?? "Candidate name unavailable")}
+                </h5>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {score !== null ? (
+                  <div className="rounded-lg bg-blue-50 px-4 py-2 text-center">
+                    <p className="text-2xl font-bold text-blue-800">
+                      {score.toFixed(1)}%
+                    </p>
+                    <p className="text-xs text-blue-700">Requirements match</p>
+                  </div>
+                ) : (
+                  <span className="rounded-lg bg-slate-200 px-3 py-2 text-sm font-medium text-slate-700">
+                    No match score
+                  </span>
+                )}
+                <span className="rounded-full bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800">
+                  {displayLabel(String(record.screening_status ?? "not available"))}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-4 p-4">
+              {requiresReview && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+                  <p className="text-sm font-semibold text-amber-900">
+                    Human HR review required
+                  </p>
+                  <p className="mt-1 text-sm text-amber-800">
+                    This is provisional decision support. An HR professional must review the evidence and make the hiring decision.
+                  </p>
+                </div>
+              )}
+
+              {typeof record.application_id === "string" && (
+                <p className="break-all text-xs text-slate-500">
+                  Application ID: {record.application_id}
+                </p>
+              )}
+
+              {components && (
+                <div>
+                  <h6 className="mb-2 text-sm font-semibold text-slate-900">
+                    Requirements evidence
+                  </h6>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-lg bg-slate-50 p-3">
+                      <p className="text-xs text-slate-500">Requirements covered</p>
+                      <p className="mt-1 text-lg font-semibold text-slate-900">
+                        {String(components.requirements_covered ?? "Not available")}
+                      </p>
+                    </div>
+                    <div className="rounded-lg bg-slate-50 p-3">
+                      <p className="text-xs text-slate-500">Evidence weight earned</p>
+                      <p className="mt-1 text-lg font-semibold text-slate-900">
+                        {String(components.requirements_earned_weight ?? "Not available")}
+                        {" / "}
+                        {String(components.requirements_total_weight ?? "Not available")}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {(matched.length > 0 || missing.length > 0 || partial.length > 0) && (
+                <div className="space-y-3">
+                  <h6 className="text-sm font-semibold text-slate-900">
+                    Requirement details
+                  </h6>
+
+                  {matched.length > 0 && (
+                    <div className="rounded-lg border border-green-200 bg-green-50 p-3">
+                      <p className="text-sm font-semibold text-green-900">
+                        Matched requirements
+                      </p>
+                      {matched.map((entry, i) => {
+                        const detail = asRecord(entry);
+                        return (
+                          <p key={i} className="mt-1 text-sm text-green-800">
+                            {String(detail?.requirement ?? detail?.name ?? entry)}
+                          </p>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {missing.length > 0 && (
+                    <div className="rounded-lg border border-red-200 bg-red-50 p-3">
+                      <p className="text-sm font-semibold text-red-900">
+                        Missing mandatory requirements
+                      </p>
+                      {missing.map((entry, i) => {
+                        const detail = asRecord(entry);
+                        return (
+                          <div key={i} className="mt-2 text-sm text-red-800">
+                            <p className="font-medium">
+                              {String(detail?.requirement ?? detail?.name ?? "Requirement")}
+                            </p>
+                            {detail?.type != null && (
+                              <p className="text-xs">Type: {String(detail.type)}</p>
+                            )}
+                            {detail?.weight != null && (
+                              <p className="text-xs">Weight: {String(detail.weight)}</p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {partial.length > 0 && (
+                    <div className="rounded-lg border border-orange-200 bg-orange-50 p-3">
+                      <p className="text-sm font-semibold text-orange-900">
+                        Partially evidenced or unknown
+                      </p>
+                      {partial.map((entry, i) => {
+                        const detail = asRecord(entry);
+                        return (
+                          <div key={i} className="mt-2 text-sm text-orange-800">
+                            <p className="font-medium">
+                              {String(detail?.requirement ?? detail?.name ?? "Requirement")}
+                            </p>
+                            {detail?.reason != null && (
+                              <p className="text-xs">{String(detail.reason)}</p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {warnings.length > 0 && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+                  <h6 className="text-sm font-semibold text-amber-900">Warnings</h6>
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-800">
+                    {warnings.map((warning, i) => (
+                      <li key={i}>
+                        {typeof warning === "string"
+                          ? warning
+                          : JSON.stringify(warning)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {vector && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <h6 className="text-sm font-semibold text-slate-800">
+                    Experimental vector similarity
+                  </h6>
+                  <p className="mt-1 text-sm text-slate-700">
+                    Similarity: {String(vector.similarity ?? "Not available")}
+                    {" · Provider: "}
+                    {String(vector.provider ?? "Not available")}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    This experimental signal is excluded from the requirements match score and must not be used as a hiring decision.
+                  </p>
+                </div>
+              )}
+
+              {typeof record.notice === "string" && (
+                <p className="text-xs text-slate-500">{record.notice}</p>
+              )}
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+export default function HrScreeningManager({
+  applicationId,
+  vacancyId,
+  candidateName,
+  screening,
+}: Props) {
+  const [templateId, setTemplateId] = useState("");
+  const [screeningId, setScreeningId] = useState(screening?.id ?? "");
+  const [questions, setQuestions] = useState<Question[]>(starterQuestions);
+  const [decision, setDecision] = useState("advance");
+  const [reason, setReason] = useState("");
+  const [evaluation, setEvaluation] = useState<unknown>(
+    screening?.evaluation ?? null
+  );
+  const [rankings, setRankings] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  const existingScreening = Boolean(screeningId);
+
+  async function run(action: string, extra: Record<string, unknown> = {}) {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const result = await postAction({ action, ...extra });
+      if (action === "create_template") {
+        setTemplateId(result.template_id);
+        setMessage("Draft screening template created.");
+      } else if (action === "publish_template") {
+        setMessage("Screening template published. You can now invite the candidate.");
+      } else if (action === "invite") {
+        setScreeningId(result.screening_id);
+        setMessage("Screening invitation created successfully.");
+      } else if (action === "evaluate") {
+        setEvaluation(result);
+        setMessage("Screening evaluation completed. HR review is still required.");
+      } else if (action === "human_decision") {
+        setMessage("HR decision recorded successfully.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadRankings() {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(
+        `/api/recruiter/screenings?vacancyId=${encodeURIComponent(vacancyId)}`
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.detail || data.error || "Could not load rankings.");
+      }
+      setRankings(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load rankings.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function updateQuestion(index: number, patch: Partial<Question>) {
+    setQuestions((current) =>
+      current.map((question, i) =>
+        i === index ? { ...question, ...patch } : question
+      )
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="rounded-lg border border-slate-200 bg-white p-4">
+        <h3 className="font-semibold text-slate-900">Candidate screening</h3>
+        <p className="mt-1 text-sm text-slate-600">
+          Manage the assessment for {candidateName || "this candidate"}.
+        </p>
+
+        {screeningId ? (
+          <div className="mt-3 rounded-md bg-slate-50 p-3 text-sm">
+            <p>
+              <strong>Screening ID:</strong> {screeningId}
+            </p>
+            <p className="mt-1">
+              <strong>Status:</strong> {screening?.status ?? "Newly invited"}
+            </p>
+            {screening?.submitted_at && (
+              <p className="mt-1">
+                <strong>Submitted:</strong>{" "}
+                {new Date(screening.submitted_at).toLocaleString()}
+              </p>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => run("evaluate", { screening_id: screeningId })}
+              className="mt-3 rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            >
+              {busy ? "Please wait..." : "Evaluate screening"}
+            </button>
+          </div>
+        ) : (
+          <div className="mt-4 space-y-4">
+            <div>
+              <h4 className="font-medium text-slate-800">Assessment questions</h4>
+              <p className="mt-1 text-xs text-slate-500">
+                Review and edit these starter questions before creating the template.
+              </p>
+            </div>
+
+            {questions.map((question, index) => (
+              <div key={question.id} className="space-y-2 rounded-md border border-slate-200 p-3">
+                <label className="block text-sm font-medium text-slate-700">
+                  Question {index + 1}
+                </label>
+                <textarea
+                  value={question.text}
+                  disabled={Boolean(templateId) || busy}
+                  onChange={(event) =>
+                    updateQuestion(index, { text: event.target.value })
+                  }
+                  rows={2}
+                  className="w-full rounded-md border border-slate-300 p-2 text-sm"
+                />
+                <div className="flex flex-wrap items-center gap-3">
+                  <select
+                    value={question.answer_type}
+                    disabled={Boolean(templateId) || busy}
+                    onChange={(event) =>
+                      updateQuestion(index, {
+                        answer_type: event.target.value as Question["answer_type"],
+                      })
+                    }
+                    className="rounded-md border border-slate-300 p-2 text-sm"
+                  >
+                    <option value="short_text">Short text</option>
+                    <option value="long_text">Long text</option>
+                    <option value="yes_no">Yes / No</option>
+                    <option value="numeric">Number</option>
+                    <option value="multiple_choice">Multiple choice</option>
+                  </select>
+                  <label className="flex items-center gap-2 text-sm text-slate-600">
+                    <input
+                      type="checkbox"
+                      checked={question.required}
+                      disabled={Boolean(templateId) || busy}
+                      onChange={(event) =>
+                        updateQuestion(index, { required: event.target.checked })
+                      }
+                    />
+                    Required
+                  </label>
+                </div>
+              </div>
+            ))}
+
+            {!templateId ? (
+              <button
+                type="button"
+                disabled={busy || questions.some((q) => !q.text.trim())}
+                onClick={() =>
+                  run("create_template", {
+                    vacancy_id: vacancyId,
+                    questions,
+                    rubric: {},
+                  })
+                }
+                className="rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+              >
+                {busy ? "Creating..." : "Create draft template"}
+              </button>
+            ) : (
+              <div className="space-y-3 rounded-md bg-slate-50 p-3">
+                <p className="text-sm">
+                  Draft template created: <strong>{templateId}</strong>
+                </p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => run("publish_template", { template_id: templateId })}
+                  className="rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                >
+                  Publish template
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    if (window.confirm(`Send a screening invitation to ${candidateName || "this candidate"}?`)) {
+                      run("invite", {
+                        application_id: applicationId,
+                        template_id: templateId,
+                      });
+                    }
+                  }}
+                  className="ml-2 rounded-md border border-blue-700 px-4 py-2 text-sm font-medium text-blue-700 disabled:opacity-50"
+                >
+                  Invite candidate
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {Boolean(evaluation || screening?.evaluation) && (
+        <div className="rounded-lg border border-slate-200 bg-white p-4">
+          <h4 className="font-semibold text-slate-900">Screening evaluation</h4>
+          <div className="mt-4"><ScreeningEvaluation value={evaluation ?? screening?.evaluation} /></div>
+          <p className="mt-2 text-xs text-amber-700">
+            Advisory assessment only. HR must review the candidate's answers and make the hiring decision.
+          </p>
+        </div>
+      )}
+
+      {screeningId && (
+        <div className="rounded-lg border border-slate-200 bg-white p-4">
+          <h4 className="font-semibold text-slate-900">Record HR decision</h4>
+          <p className="mt-1 text-sm text-slate-600">
+            The decision and reason are recorded in the recruitment audit log.
+          </p>
+          <label className="mt-3 block text-sm font-medium text-slate-700">
+            Decision
+          </label>
+          <select
+            value={decision}
+            onChange={(event) => setDecision(event.target.value)}
+            className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm"
+          >
+            <option value="advance">Advance</option>
+            <option value="hold">Hold</option>
+            <option value="not_advanced">Do not advance</option>
+            <option value="select">Select</option>
+          </select>
+          <label className="mt-3 block text-sm font-medium text-slate-700">
+            Reason (at least 10 characters)
+          </label>
+          <textarea
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            rows={3}
+            maxLength={2000}
+            className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm"
+            placeholder="Document the evidence and reasoning for this decision."
+          />
+          <button
+            type="button"
+            disabled={busy || reason.trim().length < 10}
+            onClick={() => {
+              if (window.confirm("Record this HR decision in the audit log?")) {
+                run("human_decision", {
+                  application_id: applicationId,
+                  decision,
+                  reason,
+                });
+              }
+            }}
+            className="mt-3 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          >
+            Record HR decision
+          </button>
+        </div>
+      )}
+
+      <div className="rounded-lg border border-slate-200 bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="font-semibold text-slate-900">Vacancy candidate rankings</h4>
+            <p className="mt-1 text-xs text-slate-500">
+              Review supporting evidence and provisional scores. Rankings do not make hiring decisions.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={loadRankings}
+            className="rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 disabled:opacity-50"
+          >
+            Load rankings
+          </button>
+        </div>
+        {rankings !== null && <RankingCards value={rankings} applicationId={applicationId} />}
+      </div>
+
+      {message && <p role="status" className="text-sm text-green-700">{message}</p>}
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    </div>
+  );
+}

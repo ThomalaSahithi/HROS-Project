@@ -1,0 +1,330 @@
+[
+  {
+    "path": ".env.example",
+    "bytes": 654
+  },
+  {
+    "path": ".gitignore",
+    "bytes": 108
+  },
+  {
+    "path": "Dockerfile",
+    "bytes": 567
+  },
+  {
+    "path": "README.md",
+    "bytes": 4846
+  },
+  {
+    "path": "alembic.ini",
+    "bytes": 593
+  },
+  {
+    "path": "app/__init__.py",
+    "bytes": 0
+  },
+  {
+    "path": "app/api/__init__.py",
+    "bytes": 0
+  },
+  {
+    "path": "app/api/deps.py",
+    "bytes": 1289
+  },
+  {
+    "path": "app/api/routes/__init__.py",
+    "bytes": 0
+  },
+  {
+    "path": "app/api/routes/health.py",
+    "bytes": 254
+  },
+  {
+    "path": "app/api/routes/operations.py",
+    "bytes": 5478
+  },
+  {
+    "path": "app/api/routes/recruitment.py",
+    "bytes": 22505
+  },
+  {
+    "path": "app/core/__init__.py",
+    "bytes": 0
+  },
+  {
+    "path": "app/core/config.py",
+    "bytes": 1292
+  },
+  {
+    "path": "app/core/db.py",
+    "bytes": 446
+  },
+  {
+    "path": "app/core/logging.py",
+    "bytes": 367
+  },
+  {
+    "path": "app/core/security.py",
+    "bytes": 2047
+  },
+  {
+    "path": "app/main.py",
+    "bytes": 798
+  },
+  {
+    "path": "app/models/__init__.py",
+    "bytes": 0
+  },
+  {
+    "path": "app/models/tables.py",
+    "bytes": 6911
+  },
+  {
+    "path": "app/schemas/__init__.py",
+    "bytes": 0
+  },
+  {
+    "path": "app/schemas/recruitment.py",
+    "bytes": 1767
+  },
+  {
+    "path": "app/services/__init__.py",
+    "bytes": 0
+  },
+  {
+    "path": "app/services/chat.py",
+    "bytes": 2163
+  },
+  {
+    "path": "app/services/embeddings.py",
+    "bytes": 639
+  },
+  {
+    "path": "app/services/matching.py",
+    "bytes": 2795
+  },
+  {
+    "path": "app/services/normalization.py",
+    "bytes": 370
+  },
+  {
+    "path": "app/services/queue.py",
+    "bytes": 711
+  },
+  {
+    "path": "app/services/resume_parser.py",
+    "bytes": 3784
+  },
+  {
+    "path": "app/services/screening.py",
+    "bytes": 1509
+  },
+  {
+    "path": "app/services/storage.py",
+    "bytes": 1051
+  },
+  {
+    "path": "app/services/support_escalation.py",
+    "bytes": 2007
+  },
+  {
+    "path": "app/workers/__init__.py",
+    "bytes": 0
+  },
+  {
+    "path": "app/workers/runner.py",
+    "bytes": 5754
+  },
+  {
+    "path": "docker-compose.yml",
+    "bytes": 797
+  },
+  {
+    "path": "docs/AI_POLICY.md",
+    "bytes": 1291
+  },
+  {
+    "path": "docs/API_CONTRACTS.md",
+    "bytes": 1969
+  },
+  {
+    "path": "docs/DEPLOYMENT.md",
+    "bytes": 3029
+  },
+  {
+    "path": "docs/FRONTEND_PORT_PLAN.md",
+    "bytes": 2389
+  },
+  {
+    "path": "docs/MIGRATION_FROM_SUPABASE.md",
+    "bytes": 3662
+  },
+  {
+    "path": "docs/REPOSITORY_AUDIT.md",
+    "bytes": 4031
+  },
+  {
+    "path": "docs/TEST_PLAN.md",
+    "bytes": 2170
+  },
+  {
+    "path": "docs/WORKFLOWS_REPLACEMENT.md",
+    "bytes": 1456
+  },
+  {
+    "path": "migrations/0001_core.sql",
+    "bytes": 12332
+  },
+  {
+    "path": "migrations/0002_legacy_mapping.sql",
+    "bytes": 922
+  },
+  {
+    "path": "migrations/0002_seed_reference_data.sql",
+    "bytes": 818
+  },
+  {
+    "path": "migrations/0003_security_and_constraints.sql",
+    "bytes": 2386
+  },
+  {
+    "path": "migrations/env.py",
+    "bytes": 1056
+  },
+  {
+    "path": "migrations/script.py.mako",
+    "bytes": 353
+  },
+  {
+    "path": "migrations/versions/0001_initial.py",
+    "bytes": 490
+  },
+  {
+    "path": "migrations/versions/0002_security_and_constraints.py",
+    "bytes": 440
+  },
+  {
+    "path": "pyproject.toml",
+    "bytes": 1091
+  },
+  {
+    "path": "source_reference/HROS_AI_Recruitment_Technical_Implementation_Specification.docx",
+    "bytes": 200058
+  },
+  {
+    "path": "source_reference/README.md",
+    "bytes": 288
+  },
+  {
+    "path": "source_reference/n8n_exports/HROS CHATBOT.json",
+    "bytes": 6100
+  },
+  {
+    "path": "source_reference/n8n_exports/HROS Job Vacancy Database Integration.json",
+    "bytes": 1784
+  },
+  {
+    "path": "source_reference/n8n_exports/Published Jobs AI Tool.json",
+    "bytes": 1693
+  },
+  {
+    "path": "source_reference/n8n_exports/WF-07 - HROS HR Escalation.json",
+    "bytes": 12060
+  },
+  {
+    "path": "source_reference/n8n_exports/WF-08 - HROS Chat API.json",
+    "bytes": 28252
+  },
+  {
+    "path": "source_reference/n8n_exports/WF-08_ context-aware HROS AI Agent updates.json",
+    "bytes": 19742
+  },
+  {
+    "path": "source_reference/n8n_exports/WF-09 - HR Application Summary.json",
+    "bytes": 2220
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/Fix Candidate Application Policy",
+    "bytes": 554
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/HR Job Vacancy Management.txt",
+    "bytes": 189
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/HROS - Application Status Audit.txt",
+    "bytes": 2095
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/HROS - Fix Candidate Application RLS Recursion.txt",
+    "bytes": 3378
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/HROS - HR Applicant Access Policy.txt",
+    "bytes": 1319
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/HROS - Secure Application Status Update.txt",
+    "bytes": 3536
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/HROS Initial Database Schema",
+    "bytes": 11744
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/Notifications table.txt",
+    "bytes": 4551
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/Phase 9 - Persistent Chat History.txt",
+    "bytes": 6425
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/Untitled query.txt",
+    "bytes": 3457
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/WF-09 - HR Application Summary Function.txt",
+    "bytes": 4513
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/WF-10 - HR Candidate Search.txt",
+    "bytes": 4143
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/WF-11 - Candidate Application Tracking.txt",
+    "bytes": 1547
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/demonstration hospital data.txt",
+    "bytes": 2517
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/hros_list_hospital_hr_team.txt",
+    "bytes": 1448
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/hros_support_requests.txt",
+    "bytes": 3875
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/interview.txt",
+    "bytes": 6544
+  },
+  {
+    "path": "source_reference/sql_exports/exported queries/pin-conversation-migration.txt",
+    "bytes": 371
+  },
+  {
+    "path": "tests/test_matching.py",
+    "bytes": 1003
+  },
+  {
+    "path": "tests/test_screening.py",
+    "bytes": 529
+  },
+  {
+    "path": "tests/test_support.py",
+    "bytes": 708
+  }
+]

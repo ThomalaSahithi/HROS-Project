@@ -1,0 +1,2 @@
+ALTER TABLE candidate_skills
+ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;

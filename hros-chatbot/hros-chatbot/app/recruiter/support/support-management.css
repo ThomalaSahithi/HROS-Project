@@ -1,0 +1,147 @@
+﻿.hr-support-page {
+  color: #172033;
+}
+
+.hr-support-page h1 {
+  letter-spacing: -0.035em;
+}
+
+.hr-support-page button,
+.hr-support-page input,
+.hr-support-page select,
+.hr-support-page textarea {
+  font: inherit;
+}
+
+.hr-support-page button {
+  transition: filter 150ms ease, transform 150ms ease;
+}
+
+.hr-support-page button:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.hr-support-page button:focus-visible,
+.hr-support-page input:focus-visible,
+.hr-support-page select:focus-visible,
+.hr-support-page textarea:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+.hr-support-page input,
+.hr-support-page select,
+.hr-support-page textarea {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+@media (max-width: 640px) {
+  .hr-support-page {
+    padding-bottom: 20px;
+  }
+
+  .hr-support-page h1 {
+    font-size: 26px !important;
+  }
+
+  .hr-support-page article {
+    padding: 14px !important;
+  }
+}
+
+/* HR Support dashboard visual refresh */
+.hr-support-page > div > header {
+  padding: 28px;
+  border-radius: 20px;
+  background: linear-gradient(120deg, #eff6ff 0%, #f5f3ff 55%, #ecfeff 100%);
+  border: 1px solid #dbeafe;
+}
+
+.hr-support-page > div > header h1 {
+  color: #172554;
+}
+
+.hr-support-page > div > header p {
+  color: #475569 !important;
+}
+
+.hr-support-page section[aria-label="Support request statistics"] > div {
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 16px !important;
+  padding: 20px !important;
+  box-shadow: 0 5px 18px rgba(15, 23, 42, 0.045);
+}
+
+.hr-support-page article {
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 16px !important;
+  background: #ffffff;
+  box-shadow: 0 5px 20px rgba(15, 23, 42, 0.045);
+}
+
+.hr-support-page article h3 {
+  color: #172554;
+}
+
+.hr-support-page article > p {
+  color: #475569;
+}
+
+.hr-support-page input,
+.hr-support-page select,
+.hr-support-page textarea {
+  background: #ffffff !important;
+  color: #172033 !important;
+  color-scheme: light;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 10px !important;
+}
+
+.hr-support-page select option {
+  background: #ffffff;
+  color: #172033;
+}
+
+.hr-support-page button {
+  border-radius: 10px !important;
+}
+
+.hr-support-page article section[aria-label^="Audit history"] {
+  background: #f8fafc !important;
+  color: #172033 !important;
+  border: 1px solid #e2e8f0 !important;
+}
+
+.hr-support-page article section[aria-label^="Audit history"] h4,
+.hr-support-page article section[aria-label^="Audit history"] p {
+  color: #334155 !important;
+}
+
+.hr-support-page article section[aria-label^="Audit history"] li {
+  border-left-color: #6366f1 !important;
+}
+
+.hr-support-page article section[aria-label^="Audit history"] button {
+  background: #ffffff !important;
+  color: #334155 !important;
+  border-color: #cbd5e1 !important;
+}
+
+.hr-support-page article > div[style*="borderTop"] {
+  border-top-color: #e2e8f0 !important;
+}
+
+.hr-support-page article > div[style*="backgroundColor"] {
+  border-radius: 12px;
+}
+
+@media (max-width: 640px) {
+  .hr-support-page > div > header {
+    padding: 18px;
+  }
+
+  .hr-support-page section[aria-label="Support request statistics"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}

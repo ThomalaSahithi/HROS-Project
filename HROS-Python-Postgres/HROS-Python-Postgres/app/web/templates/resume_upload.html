@@ -1,0 +1,248 @@
+{% extends 'base.html' %}
+{% block content %}
+<header class="top">
+  <div>
+    <p class="eyebrow">RESUME UPLOAD</p>
+    <h1>Upload your resume</h1>
+    <p class="muted">Application for <strong>{{ app.job_title }}</strong></p>
+  </div>
+  <a href="/applications/{{ app.id }}" class="button outline">← Back to application</a>
+</header>
+
+{% if existing_resume %}
+<section class="panel">
+  <div class="panel-header">
+    <h2>Current resume</h2>
+    <span class="badge badge-{{ existing_resume.status }}">{{ existing_resume.status | replace('_',' ') | title }}</span>
+  </div>
+  <div class="resume-status-card">
+    <div class="resume-icon">📄</div>
+    <div class="resume-info">
+      <strong>{{ existing_resume.filename }}</strong>
+      <small class="muted">Uploaded {{ existing_resume.uploaded_at.strftime('%d %b %Y %H:%M') if existing_resume.uploaded_at else '—' }}</small>
+    </div>
+    {% if existing_resume.status == 'parsed' %}
+      <span class="pill success">✓ AI parsed</span>
+    {% elif existing_resume.status in ['pending', 'queued'] %}
+      <span class="pill warning" id="parse-status-pill">⏳ Processing…</span>
+    {% elif existing_resume.status == 'failed' %}
+      <span class="pill danger">✗ Parse failed — upload a new one below</span>
+    {% endif %}
+  </div>
+  {% if existing_resume.status in ['pending','queued'] %}
+    <p class="muted mt-2 small" id="poll-message">Your resume is being parsed by AI. This page will refresh automatically.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>{% if existing_resume %}Replace resume{% else %}Upload resume{% endif %}</h2>
+  <p class="muted">Accepted formats: PDF, DOCX, DOC. Maximum file size: 10 MB.</p>
+
+  <div class="upload-zone" id="upload-zone">
+    <div class="upload-icon">📁</div>
+    <p><strong>Drag and drop your resume here</strong></p>
+    <p class="muted">or</p>
+    <label class="button primary" for="resume-file">Browse file</label>
+    <input type="file" id="resume-file" accept=".pdf,.docx,.doc" style="display:none">
+    <p class="muted small mt-2" id="file-name-display">No file selected</p>
+  </div>
+
+  <div id="upload-error" class="alert alert-danger mt-2 hidden"></div>
+
+  <div id="upload-progress-wrap" class="mt-3 hidden">
+    <div class="progress-bar-track">
+      <div class="progress-bar-fill" id="upload-progress-bar" style="width:0%"></div>
+    </div>
+    <p class="muted small mt-1" id="upload-status-text">Uploading…</p>
+  </div>
+
+  <div id="parse-result" class="mt-3 hidden">
+    <div class="alert alert-success" id="parse-success-msg"></div>
+    <div class="parsed-profile" id="parsed-profile-wrap"></div>
+  </div>
+
+  <div class="form-actions mt-3">
+    <button class="button primary" id="upload-btn" onclick="startUpload()" disabled>Upload &amp; parse resume</button>
+  </div>
+</section>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const APP_ID = '{{ app.id }}';
+let selectedFile = null;
+
+const zone    = document.getElementById('upload-zone');
+const fileIn  = document.getElementById('resume-file');
+const nameDisp= document.getElementById('file-name-display');
+const uploadBtn= document.getElementById('upload-btn');
+const errBox  = document.getElementById('upload-error');
+const progWrap= document.getElementById('upload-progress-wrap');
+const progBar = document.getElementById('upload-progress-bar');
+const progTxt = document.getElementById('upload-status-text');
+const resultDiv=document.getElementById('parse-result');
+const successMsg=document.getElementById('parse-success-msg');
+const profileWrap=document.getElementById('parsed-profile-wrap');
+
+const ALLOWED = ['application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/msword'];
+const MAX_MB  = 10;
+
+function validateFile(f) {
+  if (!f) return 'No file selected.';
+  if (!ALLOWED.includes(f.type) && !f.name.match(/\.(pdf|docx|doc)$/i))
+    return 'Unsupported file type. Please upload a PDF or DOCX file.';
+  if (f.size > MAX_MB * 1024 * 1024)
+    return `File too large. Maximum size is ${MAX_MB} MB.`;
+  return null;
+}
+
+function setFile(f) {
+  const err = validateFile(f);
+  if (err) { showErr(err); return; }
+  hideErr();
+  selectedFile = f;
+  nameDisp.textContent = `${f.name}  (${(f.size/1024/1024).toFixed(2)} MB)`;
+  uploadBtn.disabled = false;
+}
+
+fileIn.addEventListener('change', () => setFile(fileIn.files[0]));
+
+zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag-over'); });
+zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+zone.addEventListener('drop', e => {
+  e.preventDefault();
+  zone.classList.remove('drag-over');
+  if (e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]);
+});
+
+function showErr(msg) {
+  errBox.textContent = msg;
+  errBox.classList.remove('hidden');
+}
+function hideErr() { errBox.classList.add('hidden'); }
+
+async function startUpload() {
+  if (!selectedFile) return;
+  uploadBtn.disabled = true;
+  progWrap.classList.remove('hidden');
+  progBar.style.width = '10%';
+  progTxt.textContent = 'Requesting upload slot…';
+  hideErr();
+
+  try {
+    // Step 1: Request presigned upload
+    const initRes = await fetch(`/api/v1/applications/${APP_ID}/resumes`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({filename: selectedFile.name, content_type: selectedFile.type || 'application/octet-stream'}),
+    });
+    if (!initRes.ok) {
+      const d = await initRes.json();
+      throw new Error(d.detail || 'Failed to request upload.');
+    }
+    const {resume_id, upload_url, upload_fields} = await initRes.json();
+
+    progBar.style.width = '30%';
+    progTxt.textContent = 'Uploading file…';
+
+    // Step 2: Upload file (direct PUT or via form)
+    if (upload_url) {
+      const form = new FormData();
+      if (upload_fields) Object.entries(upload_fields).forEach(([k,v]) => form.append(k, v));
+      form.append('file', selectedFile);
+      const up = await fetch(upload_url, {method: 'PUT', body: selectedFile});
+      if (!up.ok) throw new Error('File upload failed. Please try again.');
+    }
+
+    progBar.style.width = '70%';
+    progTxt.textContent = 'Triggering AI parse…';
+
+    // Step 3: Mark upload complete and trigger parse
+    const completeRes = await fetch(`/api/v1/resumes/${resume_id}/complete-upload`, {method: 'POST'});
+    if (!completeRes.ok) {
+      const d = await completeRes.json();
+      throw new Error(d.detail || 'Failed to trigger parsing.');
+    }
+
+    progBar.style.width = '90%';
+    progTxt.textContent = 'Resume uploaded. Waiting for AI parse…';
+
+    // Step 4: Poll for parse status
+    await pollParseStatus(resume_id);
+
+  } catch (e) {
+    showErr(e.message);
+    progWrap.classList.add('hidden');
+    uploadBtn.disabled = false;
+  }
+}
+
+async function pollParseStatus(resumeId, attempts=0) {
+  if (attempts > 30) {
+    progTxt.textContent = 'Parsing is taking longer than expected. Check back soon.';
+    progBar.style.width = '100%';
+    return;
+  }
+  await new Promise(r => setTimeout(r, 2000));
+  try {
+    const r = await fetch(`/api/v1/resumes/${resumeId}/status`);
+    if (!r.ok) { await pollParseStatus(resumeId, attempts+1); return; }
+    const data = await r.json();
+
+    if (data.status === 'parsed') {
+      progBar.style.width = '100%';
+      progTxt.textContent = 'Resume parsed successfully!';
+      resultDiv.classList.remove('hidden');
+      successMsg.textContent = '✓ Resume parsed successfully by AI.';
+      renderParsedProfile(data.parsed_data || {});
+    } else if (data.status === 'failed') {
+      throw new Error('AI parsing failed. The document may be corrupted or unsupported.');
+    } else {
+      progTxt.textContent = `Parsing… (status: ${data.status})`;
+      await pollParseStatus(resumeId, attempts+1);
+    }
+  } catch(e) {
+    if (e.message.includes('parsing failed')) showErr(e.message);
+    else await pollParseStatus(resumeId, attempts+1);
+  }
+}
+
+function renderParsedProfile(d) {
+  if (!d || !Object.keys(d).length) {
+    profileWrap.innerHTML = '<p class="muted small">No structured data extracted.</p>';
+    return;
+  }
+  const rows = [];
+  if (d.name) rows.push(`<dt>Name</dt><dd>${esc(d.name)}</dd>`);
+  if (d.email) rows.push(`<dt>Email</dt><dd>${esc(d.email)}</dd>`);
+  if (d.phone) rows.push(`<dt>Phone</dt><dd>${esc(d.phone)}</dd>`);
+  if (d.total_experience_years != null) rows.push(`<dt>Experience</dt><dd>${d.total_experience_years} years</dd>`);
+  if (d.skills && d.skills.length)
+    rows.push(`<dt>Skills</dt><dd>${d.skills.map(s=>`<span class="skill-tag">${esc(s)}</span>`).join(' ')}</dd>`);
+
+  profileWrap.innerHTML = `
+    <div class="ai-block">
+      <span class="ai-label">🤖 Extracted profile (AI — pending HR review)</span>
+      <dl class="detail-list">${rows.join('')}</dl>
+      <a href="/applications/${APP_ID}" class="button primary small mt-2">View full application →</a>
+    </div>`;
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// Auto-poll if status is pending from server-side
+{% if existing_resume and existing_resume.status in ['pending','queued'] %}
+(async () => {
+  const pill = document.getElementById('parse-status-pill');
+  const msg  = document.getElementById('poll-message');
+  await pollParseStatus('{{ existing_resume.id }}');
+  if (pill) pill.textContent = '✓ Parsed';
+  if (msg)  msg.textContent  = 'Parsing complete! Reloading…';
+  setTimeout(() => location.reload(), 1500);
+})();
+{% endif %}
+</script>
+{% endblock %}

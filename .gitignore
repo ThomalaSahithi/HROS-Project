@@ -1,0 +1,32 @@
+# Backup files
+*.backup*
+*.bak
+*.tmp
+backup*/
+backups/
+
+# Environment secrets
+.env*
+!.env.example
+
+# Database backup data
+**/supabase-backup/
+**/supabase-full.sql
+
+# Build files
+node_modules/
+.next/
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+# Backup files and temporary files
+**/backup*/
+**/backups/
+**/*.backup*
+**/*.bak
+**/*.tmp
+**/*.before-*
+**/*.supabase-backup
+**/*.syntax-error-backup

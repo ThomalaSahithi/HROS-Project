@@ -1,0 +1,20 @@
+HROS UI UPDATE
+==============
+
+This update changes the authenticated HROS assistant into a full-screen ChatGPT-style workspace.
+
+Included:
+- Floating Ask HROS launcher on authenticated pages.
+- Full-screen assistant overlay with New chat, recent conversation history, and signed-in account display.
+- Conversation history read from the existing PostgreSQL hros_chat_conversations and hros_chat_messages tables.
+- Existing /api/v1/chat endpoint reused; no chat-history migration is required.
+- Removed AI assistant and API documentation links from the left navigation.
+- HROS expanded as Hospital Recruitment Operating System.
+- Improved vacancy-application feedback and duplicate-application handling.
+- Responsive layout and text-overflow corrections.
+
+Important:
+- This archive intentionally excludes .env so credentials are not redistributed.
+- Keep your existing .env file in your working folder.
+- Do not delete or recreate Docker volumes. No database reset is required.
+- Rebuild the API after copying the updated app folder: docker compose up --build -d api

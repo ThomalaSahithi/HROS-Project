@@ -1,0 +1,70 @@
+{
+  "name": "HROS Job Vacancy Database Integration",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "ed35d229-eb05-4fef-8f69-344505ddc0be",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "url": "https://ojzlefrtppdnccbdyxvz.supabase.co/rest/v1/jobs?select=id,title,department,description,qualifications,experience_required,employment_type,application_deadline,hospital_id,status&status=eq.published&order=created_at.desc&limit=50",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "ae33aa12-cff8-4edf-9a44-53603dae3b24",
+      "name": "HTTP Request",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "9Ls1tbZ3b4CBTSCj",
+          "name": "Header Auth account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "743a4a48-bbff-4a0d-be4e-56460af0356b",
+  "meta": {
+    "instanceId": "23dd1e7bcf8fe7402c4503b03f2525ac4e2eb9f1b6b62ffcd4f8695c63ddf395"
+  },
+  "nodeGroups": [],
+  "id": "Q02o2jzok6FQY9t3",
+  "tags": []
+}

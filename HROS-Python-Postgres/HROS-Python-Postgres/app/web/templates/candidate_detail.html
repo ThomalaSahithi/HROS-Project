@@ -1,0 +1,337 @@
+{% extends 'base.html' %}
+{% block content %}
+{% set latest_app = applications[0] if applications else none %}
+<header class="top">
+    <div>
+        <p class="eyebrow">CANDIDATE PROFILE</p>
+        <h1>{{ candidate.full_name }}</h1>
+        <p class="muted">{{ candidate.email or '' }} {% if candidate.phone %}· {{ candidate.phone }}{% endif %} {% if candidate.location %}· {{ candidate.location }}{% endif %}</p>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        {% if latest_app %}
+        <span class="badge badge-{{ latest_app.status }}">{{ latest_app.status|replace('_',' ')|title }}</span>
+        {% endif %}
+        <a href="/interviews?candidate_id={{ candidate.id }}" class="button button-ghost">Schedule Interview</a>
+    </div>
+</header>
+
+<div style="display:grid;grid-template-columns:2fr 1fr;gap:20px;">
+<!-- Left column -->
+<div>
+    <!-- Extracted Profile from Resume -->
+    {% if resume and resume.extracted_json %}
+    <div class="panel" style="padding:24px;margin-bottom:20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+            <h2>Extracted Resume Profile</h2>
+            <div style="display:flex;gap:8px;">
+                <span class="badge badge-submitted" style="font-size:10px;">AI Extracted · Unverified</span>
+                {% if latest_app %}
+                <button id="gen-summary-btn" class="button button-ghost" style="font-size:11px;"
+                    data-ai-btn data-endpoint="/api/v1/ai/candidate-summary/{{ latest_app.id }}" data-result-container="ai-summary-result">
+                    🤖 AI Summary
+                </button>
+                {% endif %}
+            </div>
+        </div>
+        <div id="ai-summary-result" style="margin-bottom:16px;"></div>
+
+        <!-- Contact info -->
+        {% if resume.extracted_json.contact_info %}
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px;padding:12px;background:rgba(99,102,241,.04);border-radius:8px;">
+            {% if resume.extracted_json.contact_info.name %}
+            <div><small class="muted" style="display:block;font-size:11px;">Name</small><strong>{{ resume.extracted_json.contact_info.name }}</strong></div>
+            {% endif %}
+            {% if resume.extracted_json.contact_info.email %}
+            <div><small class="muted" style="display:block;font-size:11px;">Email</small>{{ resume.extracted_json.contact_info.email }}</div>
+            {% endif %}
+            {% if resume.extracted_json.contact_info.phone %}
+            <div><small class="muted" style="display:block;font-size:11px;">Phone</small>{{ resume.extracted_json.contact_info.phone }}</div>
+            {% endif %}
+        </div>
+        {% elif resume.extracted_json.profile and (resume.extracted_json.profile.full_name or resume.extracted_json.profile.email or resume.extracted_json.profile.phone) %}
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px;padding:12px;background:rgba(99,102,241,.04);border-radius:8px;">
+            {% if resume.extracted_json.profile.full_name %}
+            <div><small class="muted" style="display:block;font-size:11px;">Name</small><strong>{{ resume.extracted_json.profile.full_name }}</strong></div>
+            {% endif %}
+            {% if resume.extracted_json.profile.email %}
+            <div><small class="muted" style="display:block;font-size:11px;">Email</small>{{ resume.extracted_json.profile.email }}</div>
+            {% endif %}
+            {% if resume.extracted_json.profile.phone %}
+            <div><small class="muted" style="display:block;font-size:11px;">Phone</small>{{ resume.extracted_json.profile.phone }}</div>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <!-- Summary -->
+        {% if resume.extracted_json.summary %}
+        <p style="font-size:13px;line-height:1.6;margin-bottom:16px;">{{ resume.extracted_json.summary }}</p>
+        {% elif resume.extracted_json.profile and resume.extracted_json.profile.summary %}
+        <p style="font-size:13px;line-height:1.6;margin-bottom:16px;">{{ resume.extracted_json.profile.summary }}</p>
+        {% endif %}
+
+        <!-- Education -->
+        {% if resume.extracted_json.education or (resume.extracted_json.profile and resume.extracted_json.profile.education) %}
+        <div style="margin-bottom:16px;">
+            <h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-bottom:8px;">Education</h3>
+            {% set edu_items = resume.extracted_json.education if resume.extracted_json.education else resume.extracted_json.profile.education %}
+            {% if edu_items is iterable and edu_items is not string and edu_items is not mapping %}
+                {% for edu in edu_items %}
+                    {% if edu is mapping %}
+                    <div style="padding:8px 12px;background:#f7fafc;border-radius:6px;margin-bottom:6px;font-size:13px;">
+                        <strong>{{ edu.degree or edu.title or '' }}</strong>
+                        {% if edu.field %} in {{ edu.field }}{% endif %}
+                        {% if edu.institution %}<br><span class="muted">{{ edu.institution }}</span>{% endif %}
+                        {% if edu.year %}<span class="muted"> · {{ edu.year }}</span>{% endif %}
+                    </div>
+                    {% else %}
+                    <p style="font-size:13px;">{{ edu }}</p>
+                    {% endif %}
+                {% endfor %}
+            {% else %}
+                <p style="font-size:13px;white-space:pre-wrap;">{{ edu_items }}</p>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <!-- Experience -->
+        {% if resume.extracted_json.experience or (resume.extracted_json.profile and resume.extracted_json.profile.experience) %}
+        <div style="margin-bottom:16px;">
+            <h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-bottom:8px;">Experience</h3>
+            {% set exp_items = resume.extracted_json.experience if resume.extracted_json.experience else resume.extracted_json.profile.experience %}
+            {% if exp_items is iterable and exp_items is not string and exp_items is not mapping %}
+                {% for exp in exp_items %}
+                    {% if exp is mapping %}
+                    <div style="padding:8px 12px;background:#f7fafc;border-radius:6px;margin-bottom:6px;font-size:13px;">
+                        <strong>{{ exp.title or exp.role or '' }}</strong>
+                        {% if exp.company %} at {{ exp.company }}{% endif %}
+                        {% if exp.start_date or exp.end_date %}<span class="muted"> · {{ exp.start_date or '' }} - {{ exp.end_date or '' }}</span>{% endif %}
+                        {% if exp.description %}<p style="margin:4px 0 0;font-size:12px;color:#4a5568;">{{ exp.description }}</p>{% endif %}
+                    </div>
+                    {% else %}
+                    <p style="font-size:13px;white-space:pre-wrap;">{{ exp }}</p>
+                    {% endif %}
+                {% endfor %}
+            {% else %}
+                <p style="font-size:13px;white-space:pre-wrap;">{{ exp_items }}</p>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <!-- Extracted Skills in Resume -->
+        {% if resume.extracted_json.skills or (resume.extracted_json.profile and resume.extracted_json.profile.skills) %}
+        <div style="margin-bottom:16px;">
+            <h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-bottom:8px;">Extracted Skills</h3>
+            {% set json_skills = resume.extracted_json.skills if resume.extracted_json.skills else resume.extracted_json.profile.skills %}
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                {% for sk in json_skills %}
+                <span class="skill-tag" style="padding:4px 10px;border-radius:12px;font-size:12px;background:#edf2f7;">
+                    {% if sk is mapping %}{{ sk.name or sk.value or sk }}{% else %}{{ sk }}{% endif %}
+                </span>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Certifications -->
+        {% if resume.extracted_json.certifications or (resume.extracted_json.profile and resume.extracted_json.profile.certifications) %}
+        <div>
+            <h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-bottom:8px;">Certifications</h3>
+            {% set cert_items = resume.extracted_json.certifications if resume.extracted_json.certifications else resume.extracted_json.profile.certifications %}
+            {% if cert_items is iterable and cert_items is not string and cert_items is not mapping %}
+                <p style="font-size:13px;">{{ cert_items | join(', ') }}</p>
+            {% else %}
+                <p style="font-size:13px;">{{ cert_items }}</p>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- Candidate Skills -->
+    {% if skills %}
+    <div class="panel" style="padding:24px;margin-bottom:20px;">
+        <h2 style="margin-bottom:16px;">Skills</h2>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            {% for s in skills %}
+            <span class="skill-tag" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:16px;background:#f1f5f9;font-size:13px;">
+                <span>{{ s.display_name }}</span>
+                <span class="badge badge-{{ s.verification_status }}">{{ s.verification_status }}</span>
+            </span>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Resume status -->
+    <div class="panel" style="padding:24px;margin-bottom:20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h2>Resume</h2>
+            {% if resume %}
+            <span class="badge badge-{{ 'selected' if resume.status == 'parsed' else 'under_review' if resume.status == 'needs_review' else 'submitted' }}">
+                {{ resume.status|replace('_',' ')|title }}
+            </span>
+            {% endif %}
+        </div>
+        {% if resume %}
+        <p style="font-size:13px;">
+            <strong>{{ resume.filename }}</strong><br>
+            <span class="text-muted">Uploaded {{ resume.uploaded_at.strftime('%d %b %Y') if resume.uploaded_at else '' }}</span>
+        </p>
+        {% if resume.parse_warnings %}
+        <div class="alert alert-warning" style="margin-top:12px;">
+            <strong>⚠ Parsing warnings</strong>
+            <ul style="margin:6px 0 0;padding-left:16px;font-size:12px;">
+                {% for w in resume.parse_warnings %}<li>{{ w }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+        {% if latest_app %}
+        <button class="button button-ghost" style="margin-top:12px;font-size:12px;"
+            data-ai-btn data-endpoint="/api/v1/ai/parse-resume/{{ resume.id }}" data-result-container="resume-parse-result">
+            🤖 Re-parse with AI
+        </button>
+        <div id="resume-parse-result" style="margin-top:8px;"></div>
+        {% endif %}
+        {% else %}
+        <p class="muted">No resume uploaded yet.</p>
+        {% endif %}
+    </div>
+
+    <!-- Applications history -->
+    <div class="panel" style="padding:24px;">
+        <h2 style="margin-bottom:16px;">Applications</h2>
+        {% if applications %}
+        <div class="table-wrapper">
+            <table class="data-table">
+                <thead><tr><th>Vacancy</th><th>Applied</th><th>Match</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                {% for app in applications %}
+                <tr>
+                    <td><strong>{{ app.job_title or '—' }}</strong></td>
+                    <td>{{ app.applied_at.strftime('%d %b %Y') if app.applied_at else '—' }}</td>
+                    <td>
+                        {% if app.match_score is not none %}
+                        <span style="font-weight:700;">{{ app.match_score|round(0)|int }}%</span>
+                        {% else %}—{% endif %}
+                    </td>
+                    <td><span class="badge badge-{{ app.status }}">{{ app.status|replace('_',' ')|title }}</span></td>
+                    <td><a href="/applications/{{ app.id }}" class="button button-ghost" style="padding:3px 8px;font-size:11px;">Detail</a></td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="muted">No applications.</p>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Right column: HR Actions -->
+<div>
+    <!-- Match score -->
+    {% if match %}
+    <div class="panel" style="padding:20px;margin-bottom:16px;">
+        <h3 style="margin:0 0 12px;">Match Analysis</h3>
+        <div style="text-align:center;margin-bottom:16px;">
+            <div style="font-size:48px;font-weight:800;color:{% if match.total_score >= 70 %}var(--color-success){% elif match.total_score >= 40 %}var(--color-warning){% else %}var(--color-danger){% endif %}">
+                {{ match.total_score|round(0)|int }}%
+            </div>
+            <div class="text-muted" style="font-size:12px;">Compatibility Score</div>
+        </div>
+        {% if match.gaps and match.gaps.missing_mandatory %}
+        <div style="margin-bottom:12px;">
+            <strong style="font-size:12px;">Missing Requirements</strong>
+            <ul style="padding-left:14px;margin:4px 0;font-size:12px;">
+                {% for gap in match.gaps.missing_mandatory[:5] %}
+                <li style="color:var(--color-danger);">{{ gap.requirement }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+        {% if match.gaps and match.gaps.matched %}
+        <div>
+            <strong style="font-size:12px;">Matched</strong>
+            <ul style="padding-left:14px;margin:4px 0;font-size:12px;">
+                {% for m in match.gaps.matched[:5] %}
+                <li style="color:var(--color-success);">{{ m.requirement }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+        {% if match.warnings %}
+        <div class="alert alert-warning" style="margin-top:12px;font-size:12px;">
+            {% for w in match.warnings %}<div>⚠ {{ w }}</div>{% endfor %}
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- HR Decision panel -->
+    {% if latest_app %}
+    <div class="panel" style="padding:20px;margin-bottom:16px;">
+        <h3 style="margin:0 0 12px;">HR Decision</h3>
+        <form id="decision-form" onsubmit="submitDecision(event)">
+            <div class="form-group" style="margin-bottom:12px;">
+                <label class="form-label">Decision</label>
+                <select name="decision" class="form-control" style="width:100%;padding:8px;border:1px solid var(--color-border);border-radius:6px;" required>
+                    <option value="">Select…</option>
+                    <option value="advance">Advance / Shortlist</option>
+                    <option value="hold">Hold for Review</option>
+                    <option value="select">Select (Hire)</option>
+                    <option value="not_advanced">Not Advanced</option>
+                </select>
+            </div>
+            <div class="form-group" style="margin-bottom:12px;">
+                <label class="form-label">Reason <span class="text-muted">(required, min 10 chars)</span></label>
+                <textarea name="reason" class="form-control" rows="3" style="width:100%;padding:8px;border:1px solid var(--color-border);border-radius:6px;font-size:13px;" minlength="10" required placeholder="Document your decision rationale…"></textarea>
+            </div>
+            <button type="submit" class="button" style="width:100%;">Record Decision</button>
+            <div id="decision-result" style="margin-top:8px;font-size:12px;"></div>
+        </form>
+    </div>
+    {% endif %}
+
+    <!-- Interviews for this candidate -->
+    {% if interviews %}
+    <div class="panel" style="padding:20px;">
+        <h3 style="margin:0 0 12px;">Interviews</h3>
+        {% for iv in interviews %}
+        <div class="timeline-item">
+            <div class="timeline-content">
+                <strong>{{ iv.interview_round }}</strong>
+                <span class="badge badge-{{ iv.interview_status }}" style="margin-left:6px;font-size:10px;">{{ iv.interview_status }}</span>
+                <p style="font-size:12px;margin:4px 0;color:#718096;">{{ iv.scheduled_at.strftime('%d %b %Y %H:%M') if iv.scheduled_at else '—' }}</p>
+                <a href="/interviews/{{ iv.id }}" class="button button-ghost" style="font-size:11px;padding:3px 8px;">View</a>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+</div>
+
+<script>
+async function submitDecision(e) {
+    e.preventDefault();
+    const form = e.target;
+    const appId = '{{ latest_app.id if latest_app else "" }}';
+    if (!appId) return;
+    const data = Object.fromEntries(new FormData(form).entries());
+    const result = document.getElementById('decision-result');
+    result.textContent = 'Saving…';
+    try {
+        const resp = await fetch(`/api/v1/applications/${appId}/human-decision`, {
+            method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(data)
+        });
+        const json = await resp.json();
+        if (!resp.ok) throw new Error(json.detail || 'Failed');
+        result.innerHTML = `<span style="color:var(--color-success);">✓ Decision recorded: ${json.decision}</span>`;
+        showToast('Decision recorded successfully', 'success');
+    } catch (err) {
+        result.innerHTML = `<span style="color:var(--color-danger);">${err.message}</span>`;
+        showToast(err.message, 'error');
+    }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,157 @@
+
+CREATE OR REPLACE FUNCTION public.hros_update_application_status(
+    p_application_id UUID,
+    p_new_status TEXT,
+    p_note TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+    v_user_id UUID;
+    v_role TEXT;
+    v_hospital_id UUID;
+    v_old_status TEXT;
+    v_application_hospital_id UUID;
+BEGIN
+
+    -- 1. Verify logged-in user
+
+    v_user_id := auth.uid();
+
+    IF v_user_id IS NULL THEN
+        RAISE EXCEPTION 'Authentication required';
+    END IF;
+
+
+    -- 2. Retrieve HR profile
+
+    SELECT role, hospital_id
+    INTO v_role, v_hospital_id
+    FROM public.profiles
+    WHERE user_id = v_user_id;
+
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'User profile not found';
+    END IF;
+
+
+    -- 3. Verify HR permission
+
+    IF v_role NOT IN ('recruiter', 'hr_manager', 'admin') THEN
+        RAISE EXCEPTION 'You are not authorized to update applications';
+    END IF;
+
+    IF v_hospital_id IS NULL THEN
+        RAISE EXCEPTION 'Hospital is not assigned to this account';
+    END IF;
+
+
+    -- 4. Validate requested status
+
+    IF p_new_status NOT IN (
+        'under_review',
+        'shortlisted',
+        'interview_scheduled',
+        'selected',
+        'rejected'
+    ) THEN
+        RAISE EXCEPTION 'Invalid application status';
+    END IF;
+
+
+    -- 5. Verify application belongs to this hospital
+
+    SELECT a.status, j.hospital_id
+    INTO v_old_status, v_application_hospital_id
+    FROM public.applications a
+    JOIN public.jobs j
+      ON j.id = a.job_id
+    WHERE a.id = p_application_id
+    FOR UPDATE OF a;
+
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Application not found or access denied';
+    END IF;
+
+
+    IF v_application_hospital_id <> v_hospital_id THEN
+        RAISE EXCEPTION 'You cannot modify another hospital application';
+    END IF;
+
+
+    -- 6. Avoid unnecessary duplicate updates
+
+    IF v_old_status = p_new_status THEN
+        RETURN jsonb_build_object(
+            'success', true,
+            'message', 'Application already has this status',
+            'status', v_old_status
+        );
+    END IF;
+
+
+    -- 7. Update application status
+
+    UPDATE public.applications
+    SET
+        status = p_new_status,
+        updated_at = pg_catalog.now()
+    WHERE id = p_application_id;
+
+
+    -- 8. Record the change in audit log
+
+    INSERT INTO public.application_status_logs (
+        application_id,
+        changed_by,
+        old_status,
+        new_status,
+        note
+    )
+    VALUES (
+        p_application_id,
+        v_user_id,
+        v_old_status,
+        p_new_status,
+        LEFT(p_note, 1000)
+    );
+
+
+    -- 9. Return successful result
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'message', 'Application status updated successfully',
+        'old_status', v_old_status,
+        'new_status', p_new_status
+    );
+
+END;
+$$;
+
+
+-- Restrict function execution
+
+REVOKE ALL ON FUNCTION
+public.hros_update_application_status(UUID, TEXT, TEXT)
+FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION
+public.hros_update_application_status(UUID, TEXT, TEXT)
+TO authenticated;
+
+
+-- Prevent direct unrestricted table updates.
+-- Allow authenticated users to update only these columns,
+-- subject to the existing RLS update policies.
+
+REVOKE UPDATE ON public.applications FROM authenticated;
+
+GRANT UPDATE (status, updated_at)
+ON public.applications
+TO authenticated;

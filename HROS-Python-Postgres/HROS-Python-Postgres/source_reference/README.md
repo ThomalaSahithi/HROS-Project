@@ -1,0 +1,1 @@
+This folder contains the exact workflow JSON exports and SQL query archive supplied for this task. They are retained as read-only source references. Remove secrets or environment-specific identifiers from these examples before sharing the archive publicly. Never commit real credentials.

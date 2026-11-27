@@ -1,0 +1,56 @@
+
+-- Secure helper: check whether the logged-in HR user
+-- belongs to a hospital with an application from this candidate.
+
+CREATE OR REPLACE FUNCTION public.hros_can_view_candidate(
+    p_candidate_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE SQL
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM public.applications a
+        JOIN public.jobs j
+            ON j.id = a.job_id
+        JOIN public.profiles p
+            ON p.hospital_id = j.hospital_id
+        WHERE a.candidate_id = p_candidate_id
+          AND p.user_id = (SELECT auth.uid())
+          AND p.role IN (
+              'recruiter',
+              'hr_manager',
+              'admin'
+          )
+    );
+$$;
+
+-- Restrict who can execute the helper.
+
+REVOKE ALL ON FUNCTION
+public.hros_can_view_candidate(UUID)
+FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION
+public.hros_can_view_candidate(UUID)
+TO authenticated;
+
+
+-- Allow hospital staff to see candidates
+-- who applied to jobs at their hospital.
+
+DROP POLICY IF EXISTS
+"Hospital staff can view applicants for their jobs"
+ON public.candidates;
+
+CREATE POLICY
+"Hospital staff can view applicants for their jobs"
+ON public.candidates
+FOR SELECT
+TO authenticated
+USING (
+    public.hros_can_view_candidate(id)
+);

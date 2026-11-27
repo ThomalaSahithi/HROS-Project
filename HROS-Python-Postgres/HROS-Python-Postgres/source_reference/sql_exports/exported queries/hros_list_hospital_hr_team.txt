@@ -1,0 +1,72 @@
+CREATE OR REPLACE FUNCTION public.hros_list_hospital_hr_team()
+RETURNS TABLE (
+    user_id UUID,
+    full_name TEXT,
+    role TEXT
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+SET row_security = 'off'
+AS $function$
+
+DECLARE
+    v_user_id UUID := auth.uid();
+    v_hospital_id UUID;
+    v_role TEXT;
+
+BEGIN
+
+    IF v_user_id IS NULL THEN
+        RAISE EXCEPTION 'Authentication required.';
+    END IF;
+
+    SELECT p.hospital_id, p.role
+    INTO v_hospital_id, v_role
+    FROM public.profiles p
+    WHERE p.user_id = v_user_id;
+
+    IF v_hospital_id IS NULL
+       OR v_role NOT IN (
+           'recruiter',
+           'hr_manager',
+           'admin'
+       )
+    THEN
+        RAISE EXCEPTION 'Authorised hospital HR access required.';
+    END IF;
+
+    RETURN QUERY
+    SELECT
+        p.user_id,
+        p.full_name,
+        p.role
+    FROM public.profiles p
+    WHERE p.hospital_id = v_hospital_id
+      AND p.role IN (
+          'recruiter',
+          'hr_manager',
+          'admin'
+      )
+    ORDER BY p.full_name;
+
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION
+public.hros_list_hospital_hr_team()
+FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION
+public.hros_list_hospital_hr_team()
+TO authenticated;
+
+
+
+SELECT
+    routine_name,
+    security_type
+FROM information_schema.routines
+WHERE routine_schema = 'public'
+  AND routine_name = 'hros_list_hospital_hr_team';

@@ -1,0 +1,194 @@
+{
+  "name": "WF-07 - HROS HR Escalation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hros-hr-escalation",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "6aeba5a7-0fd2-4b42-9053-1dc5bbf419ad",
+      "name": "Webhook",
+      "webhookId": "ab6e6acf-55eb-454e-a72c-a363a1c33514",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0IznqCoIQ35xDlD1",
+          "name": "HROS Next.js Webhook Secret"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\n\nconst allowedRoles = [\n  \"recruiter\",\n  \"hr_manager\",\n  \"admin\"\n];\n\nconst allowedCategories = [\n  \"technical_issue\",\n  \"chatbot_issue\",\n  \"job_management\",\n  \"applicant_management\",\n  \"access_permissions\",\n  \"other\"\n];\n\nconst allowedPriorities = [\n  \"low\",\n  \"normal\",\n  \"high\",\n  \"urgent\"\n];\n\nconst uuidPattern =\n  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;\n\nreturn items.map((item) => {\n\n  // Webhook request body\n  const payload = item.json.body ?? item.json;\n\n  const request = payload.supportRequest;\n\n  if (!request || typeof request !== \"object\") {\n    throw new Error(\"Support request data is missing.\");\n  }\n\n  // Extract and normalize fields\n  const id = String(request.id ?? \"\");\n  const hospitalId = String(request.hospital_id ?? \"\");\n  const requesterId = String(request.requester_id ?? \"\");\n  const requesterRole = String(\n    request.requester_role ?? \"\"\n  ).trim().toLowerCase();\n\n  const category = String(request.category ?? \"\");\n  const subject = String(request.subject ?? \"\").trim();\n  const description = String(\n    request.description ?? \"\"\n  ).trim();\n\n  const priority = String(\n    request.priority ?? \"\"\n  ).trim().toLowerCase();\n\n  const status = String(\n    request.status ?? \"\"\n  ).trim().toLowerCase();\n\n  const createdAt = request.created_at;\n\n  // Validate identifiers\n  if (!uuidPattern.test(id)) {\n    throw new Error(\"Invalid support request ID.\");\n  }\n\n  if (!uuidPattern.test(hospitalId)) {\n    throw new Error(\"Invalid hospital ID.\");\n  }\n\n  if (!uuidPattern.test(requesterId)) {\n    throw new Error(\"Invalid requester ID.\");\n  }\n\n  // Validate requester role\n  if (!allowedRoles.includes(requesterRole)) {\n    throw new Error(\"Unauthorized requester role.\");\n  }\n\n  // Validate category\n  if (!allowedCategories.includes(category)) {\n    throw new Error(\"Invalid support category.\");\n  }\n\n  // Validate subject and description\n  if (subject.length < 5 || subject.length > 150) {\n    throw new Error(\"Invalid support request subject.\");\n  }\n\n  if (\n    description.length < 10 ||\n    description.length > 5000\n  ) {\n    throw new Error(\"Invalid support request description.\");\n  }\n\n  // Validate priority and status\n  if (!allowedPriorities.includes(priority)) {\n    throw new Error(\"Invalid support request priority.\");\n  }\n\n  if (status !== \"open\") {\n    throw new Error(\"New support requests must start as open.\");\n  }\n\n  // Validate creation timestamp\n  if (\n    typeof createdAt !== \"string\" ||\n    Number.isNaN(Date.parse(createdAt))\n  ) {\n    throw new Error(\"Invalid support request creation date.\");\n  }\n\n  // Prepare validated notification data\n  const categoryLabel = category.replace(/_/g, \" \");\n\n  return {\n    json: {\n      event: \"support_request.created\",\n\n      supportRequest: {\n        id,\n        hospital_id: hospitalId,\n        requester_id: requesterId,\n        requester_role: requesterRole,\n        category,\n        subject,\n        description,\n        priority,\n        status,\n        created_at: createdAt\n      },\n\n      notification: {\n        title: `New HROS Support Request: ${subject}`,\n        category: categoryLabel,\n        priority,\n        status\n      },\n\n      validation: {\n        valid: true,\n        message: \"Support request validated successfully.\"\n      }\n    }\n  };\n\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "c23f5696-f833-4e15-a044-a3cb8187e191",
+      "name": "Validate Support Request"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\n\nreturn items.map((item) => {\n  const supportRequest = item.json.supportRequest;\n\n  if (!supportRequest) {\n    throw new Error(\"Validated support request is missing.\");\n  }\n\n  const category = String(supportRequest.category ?? \"\")\n    .trim()\n    .toLowerCase();\n\n  const text = [\n    supportRequest.subject ?? \"\",\n    supportRequest.description ?? \"\"\n  ]\n    .join(\" \")\n    .toLowerCase()\n    .replace(/\\s+/g, \" \")\n    .trim();\n\n  // URGENT: Security incidents or complete critical system outages\n  const urgentPatterns = [\n    \"security breach\",\n    \"unauthorized access\",\n    \"unauthorised access\",\n    \"data leak\",\n    \"data exposure\",\n    \"account compromised\",\n    \"system completely down\",\n    \"complete system outage\",\n    \"entire hros system is down\",\n    \"entire hros platform is down\",\n    \"ransomware attack\"\n  ];\n\n  // HIGH: Significant recruitment or service disruption\n  const highPatterns = [\n    \"cannot submit application\",\n    \"application submission failed\",\n    \"unable to log in\",\n    \"login failure\",\n    \"status update failed\",\n    \"chatbot not working\",\n    \"system unavailable\",\n    \"system is unavailable\",\n    \"service unavailable\",\n    \"service is unavailable\",\n    \"data missing\",\n\n    // Recruitment portal outages\n    \"recruitment portal unavailable\",\n    \"recruitment portal is unavailable\",\n    \"portal unavailable\",\n    \"portal is unavailable\",\n    \"recruitment portal outage\",\n    \"portal outage\",\n    \"system outage\",\n    \"service outage\",\n    \"the portal is down\",\n\n    // Applicant and recruitment disruption\n    \"cannot access applicant records\",\n    \"unable to access applicant records\",\n    \"cannot access applications\",\n    \"unable to access applications\",\n    \"cannot continue hiring\",\n    \"unable to continue hiring\",\n    \"cannot continue hiring operations\",\n    \"unable to continue hiring operations\",\n    \"disrupting hospital recruitment operations\",\n    \"disrupting recruitment operations\",\n    \"recruitment operations are disrupted\",\n    \"all hr users cannot access\"\n  ];\n\n  let escalationLevel = \"normal\";\n  let escalationReason = \"Standard support request\";\n\n  // Urgent rules take precedence over High rules\n  if (urgentPatterns.some(term => text.includes(term))) {\n    escalationLevel = \"urgent\";\n    escalationReason =\n      \"Potential security incident or critical system outage\";\n  } else if (highPatterns.some(term => text.includes(term))) {\n    escalationLevel = \"high\";\n    escalationReason =\n      \"Significant HROS service or recruitment operations disruption\";\n  }\n\n  // Determine the responsible support queue\n  const queueMap = {\n    technical_issue: \"Technical Support\",\n    chatbot_issue: \"Chatbot Support\",\n    job_management: \"Recruitment Operations\",\n    applicant_management: \"Recruitment Operations\",\n    access_permissions: \"Access Administration\",\n    other: \"HR Support\"\n  };\n\n  const supportQueue =\n    escalationLevel === \"urgent\"\n      ? \"IT and Security Response\"\n      : queueMap[category] ?? \"HR Support\";\n\n  return {\n    json: {\n      ...item.json,\n\n      escalation: {\n        level: escalationLevel,\n        reason: escalationReason,\n        assignedQueue: supportQueue,\n        notificationRequired: true\n      }\n    }\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "15c71c31-04c4-4cfb-ac1d-5e350cd41112",
+      "name": "Classify Escalation"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.escalation.level }}",
+                    "rightValue": "urgent",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "66575a80-e9f7-48db-b1ca-b87ca93aa0ba"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Urgent Escalation"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "5e784732-7302-4afa-8c94-38b5e041c295",
+                    "leftValue": "={{ $json.escalation.level }}",
+                    "rightValue": "high",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "High Priority"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "993b98d9-ca43-4131-b5b8-9cfa9bb57643",
+                    "leftValue": "={{ $json.escalation.level }}",
+                    "rightValue": "normal",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Normal Support"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        672,
+        0
+      ],
+      "id": "303e5cb2-b82d-4b80-86e4-0db5a9cd07eb",
+      "name": "Route Support Priority"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Support Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Support Request": {
+      "main": [
+        [
+          {
+            "node": "Classify Escalation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Escalation": {
+      "main": [
+        [
+          {
+            "node": "Route Support Priority",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "a91c0420-0f9a-4340-997b-55bc494db311",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "23dd1e7bcf8fe7402c4503b03f2525ac4e2eb9f1b6b62ffcd4f8695c63ddf395"
+  },
+  "nodeGroups": [],
+  "id": "ovrxZQJkEPk0JIyw",
+  "tags": []
+}

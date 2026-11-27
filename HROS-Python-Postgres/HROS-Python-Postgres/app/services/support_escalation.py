@@ -1,0 +1,10 @@
+URGENT_PATTERNS=["security breach","unauthorized access","unauthorised access","data leak","data exposure","account compromised","system completely down","complete system outage","entire hros system is down","entire hros platform is down","ransomware attack"]
+HIGH_PATTERNS=["cannot submit application","application submission failed","unable to log in","login failure","status update failed","chatbot not working","system unavailable","system is unavailable","service unavailable","service is unavailable","data missing","recruitment portal unavailable","recruitment portal is unavailable","portal unavailable","portal is unavailable","recruitment portal outage","portal outage","system outage","service outage","the portal is down","cannot access applicant records","unable to access applicant records","cannot access applications","unable to access applications","cannot continue hiring","unable to continue hiring","cannot continue hiring operations","unable to continue hiring operations","disrupting hospital recruitment operations","disrupting recruitment operations","recruitment operations are disrupted","all hr users cannot access"]
+QUEUE={"technical_issue":"Technical Support","chatbot_issue":"Chatbot Support","job_management":"Recruitment Operations","applicant_management":"Recruitment Operations","access_permissions":"Access Administration","other":"HR Support"}
+def classify_support(category: str, subject: str, description: str) -> dict:
+    text=f"{subject} {description}".lower()
+    if any(x in text for x in URGENT_PATTERNS): level,reason="urgent","Potential security incident or critical system outage"
+    elif any(x in text for x in HIGH_PATTERNS): level,reason="high","Significant HROS service or recruitment operations disruption"
+    else: level,reason="normal","Standard support request"
+    queue="IT and Security Response" if level=="urgent" else QUEUE.get(category,"HR Support")
+    return {"level":level,"reason":reason,"assigned_queue":queue,"notification_required":True}

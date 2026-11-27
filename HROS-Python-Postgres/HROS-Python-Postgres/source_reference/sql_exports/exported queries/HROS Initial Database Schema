@@ -1,0 +1,441 @@
+
+-- ==========================================
+-- HROS CHATBOT - INITIAL DATABASE SCHEMA
+-- ==========================================
+
+-- 1. HOSPITALS
+CREATE TABLE IF NOT EXISTS public.hospitals (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT NOT NULL,
+    location TEXT,
+    email TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 2. USER PROFILES
+CREATE TABLE IF NOT EXISTS public.profiles (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID UNIQUE NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    full_name TEXT,
+    role TEXT NOT NULL DEFAULT 'candidate'
+        CHECK (role IN ('candidate', 'recruiter', 'hr_manager', 'admin')),
+    hospital_id UUID REFERENCES public.hospitals(id),
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Automatically create a candidate profile
+-- when a new Supabase Auth user registers.
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+    INSERT INTO public.profiles (user_id, full_name, role)
+    VALUES (
+        NEW.id,
+        NEW.raw_user_meta_data ->> 'full_name',
+        'candidate'
+    )
+    ON CONFLICT (user_id) DO NOTHING;
+
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+
+CREATE TRIGGER on_auth_user_created
+AFTER INSERT ON auth.users
+FOR EACH ROW
+EXECUTE FUNCTION public.handle_new_user();
+
+
+-- 3. JOB VACANCIES
+CREATE TABLE IF NOT EXISTS public.jobs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    hospital_id UUID NOT NULL REFERENCES public.hospitals(id),
+    title TEXT NOT NULL,
+    department TEXT,
+    description TEXT,
+    qualifications TEXT,
+    experience_required TEXT,
+    employment_type TEXT,
+    salary_range TEXT,
+    status TEXT DEFAULT 'draft'
+        CHECK (status IN ('draft', 'published', 'closed')),
+    application_deadline DATE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+
+-- 4. CANDIDATES
+CREATE TABLE IF NOT EXISTS public.candidates (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID UNIQUE REFERENCES auth.users(id) ON DELETE CASCADE,
+    full_name TEXT NOT NULL,
+    email TEXT,
+    phone TEXT,
+    qualifications TEXT,
+    experience_years NUMERIC(4,1),
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+
+-- 5. JOB APPLICATIONS
+CREATE TABLE IF NOT EXISTS public.applications (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    job_id UUID NOT NULL REFERENCES public.jobs(id),
+    candidate_id UUID NOT NULL REFERENCES public.candidates(id),
+    status TEXT DEFAULT 'submitted'
+        CHECK (status IN (
+            'submitted',
+            'under_review',
+            'shortlisted',
+            'interview_scheduled',
+            'selected',
+            'rejected',
+            'withdrawn'
+        )),
+    applied_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(job_id, candidate_id)
+);
+
+
+-- 6. RECRUITMENT FAQs
+CREATE TABLE IF NOT EXISTS public.recruitment_faqs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    hospital_id UUID REFERENCES public.hospitals(id),
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    category TEXT,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+
+-- 7. CHAT CONVERSATIONS
+CREATE TABLE IF NOT EXISTS public.conversations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+
+-- 8. CHAT MESSAGES
+CREATE TABLE IF NOT EXISTS public.messages (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    conversation_id UUID NOT NULL
+        REFERENCES public.conversations(id) ON DELETE CASCADE,
+    sender TEXT NOT NULL
+        CHECK (sender IN ('user', 'assistant')),
+    content TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+
+-- ==========================================
+-- INDEXES
+-- ==========================================
+
+CREATE INDEX IF NOT EXISTS idx_profiles_user
+ON public.profiles(user_id);
+
+CREATE INDEX IF NOT EXISTS idx_jobs_hospital_status
+ON public.jobs(hospital_id, status);
+
+CREATE INDEX IF NOT EXISTS idx_candidates_user
+ON public.candidates(user_id);
+
+CREATE INDEX IF NOT EXISTS idx_applications_job
+ON public.applications(job_id);
+
+CREATE INDEX IF NOT EXISTS idx_applications_candidate
+ON public.applications(candidate_id);
+
+CREATE INDEX IF NOT EXISTS idx_messages_conversation
+ON public.messages(conversation_id);
+
+
+-- ==========================================
+-- ENABLE ROW LEVEL SECURITY
+-- ==========================================
+
+ALTER TABLE public.hospitals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.candidates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.applications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.recruitment_faqs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.conversations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
+
+
+-- ==========================================
+-- PROFILE POLICIES
+-- ==========================================
+
+CREATE POLICY "Users can read their own profile"
+ON public.profiles
+FOR SELECT
+TO authenticated
+USING (user_id = (SELECT auth.uid()));
+
+
+-- ==========================================
+-- HOSPITAL POLICIES
+-- ==========================================
+
+CREATE POLICY "Hospital staff can read their hospital"
+ON public.hospitals
+FOR SELECT
+TO authenticated
+USING (
+    EXISTS (
+        SELECT 1
+        FROM public.profiles p
+        WHERE p.user_id = (SELECT auth.uid())
+        AND p.hospital_id = hospitals.id
+        AND p.role IN ('recruiter', 'hr_manager', 'admin')
+    )
+);
+
+
+-- ==========================================
+-- JOB POLICIES
+-- ==========================================
+
+CREATE POLICY "Published jobs are publicly readable"
+ON public.jobs
+FOR SELECT
+TO anon, authenticated
+USING (status = 'published');
+
+CREATE POLICY "Staff can read their hospital jobs"
+ON public.jobs
+FOR SELECT
+TO authenticated
+USING (
+    EXISTS (
+        SELECT 1
+        FROM public.profiles p
+        WHERE p.user_id = (SELECT auth.uid())
+        AND p.hospital_id = jobs.hospital_id
+        AND p.role IN ('recruiter', 'hr_manager', 'admin')
+    )
+);
+
+CREATE POLICY "Authorized staff can create jobs"
+ON public.jobs
+FOR INSERT
+TO authenticated
+WITH CHECK (
+    EXISTS (
+        SELECT 1
+        FROM public.profiles p
+        WHERE p.user_id = (SELECT auth.uid())
+        AND p.hospital_id = jobs.hospital_id
+        AND p.role IN ('recruiter', 'hr_manager', 'admin')
+    )
+);
+
+CREATE POLICY "Authorized staff can update jobs"
+ON public.jobs
+FOR UPDATE
+TO authenticated
+USING (
+    EXISTS (
+        SELECT 1
+        FROM public.profiles p
+        WHERE p.user_id = (SELECT auth.uid())
+        AND p.hospital_id = jobs.hospital_id
+        AND p.role IN ('recruiter', 'hr_manager', 'admin')
+    )
+)
+WITH CHECK (
+    EXISTS (
+        SELECT 1
+        FROM public.profiles p
+        WHERE p.user_id = (SELECT auth.uid())
+        AND p.hospital_id = jobs.hospital_id
+        AND p.role IN ('recruiter', 'hr_manager', 'admin')
+    )
+);
+
+
+-- ==========================================
+-- CANDIDATE POLICIES
+-- ==========================================
+
+CREATE POLICY "Candidates can read their own record"
+ON public.candidates
+FOR SELECT
+TO authenticated
+USING (user_id = (SELECT auth.uid()));
+
+CREATE POLICY "Candidates can create their own record"
+ON public.candidates
+FOR INSERT
+TO authenticated
+WITH CHECK (user_id = (SELECT auth.uid()));
+
+CREATE POLICY "Candidates can update their own record"
+ON public.candidates
+FOR UPDATE
+TO authenticated
+USING (user_id = (SELECT auth.uid()))
+WITH CHECK (user_id = (SELECT auth.uid()));
+
+
+-- ==========================================
+-- APPLICATION POLICIES
+-- ==========================================
+
+CREATE POLICY "Candidates can read their own applications"
+ON public.applications
+FOR SELECT
+TO authenticated
+USING (
+    EXISTS (
+        SELECT 1
+        FROM public.candidates c
+        WHERE c.id = applications.candidate_id
+        AND c.user_id = (SELECT auth.uid())
+    )
+);
+
+CREATE POLICY "Candidates can submit applications"
+ON public.applications
+FOR INSERT
+TO authenticated
+WITH CHECK (
+    EXISTS (
+        SELECT 1
+        FROM public.candidates c
+        WHERE c.id = applications.candidate_id
+        AND c.user_id = (SELECT auth.uid())
+    )
+    AND EXISTS (
+        SELECT 1
+        FROM public.jobs j
+        WHERE j.id = applications.job_id
+        AND j.status = 'published'
+    )
+);
+
+CREATE POLICY "Hospital staff can read applications"
+ON public.applications
+FOR SELECT
+TO authenticated
+USING (
+    EXISTS (
+        SELECT 1
+        FROM public.jobs j
+        JOIN public.profiles p
+          ON p.hospital_id = j.hospital_id
+        WHERE j.id = applications.job_id
+        AND p.user_id = (SELECT auth.uid())
+        AND p.role IN ('recruiter', 'hr_manager', 'admin')
+    )
+);
+
+CREATE POLICY "Hospital staff can update applications"
+ON public.applications
+FOR UPDATE
+TO authenticated
+USING (
+    EXISTS (
+        SELECT 1
+        FROM public.jobs j
+        JOIN public.profiles p
+          ON p.hospital_id = j.hospital_id
+        WHERE j.id = applications.job_id
+        AND p.user_id = (SELECT auth.uid())
+        AND p.role IN ('recruiter', 'hr_manager', 'admin')
+    )
+)
+WITH CHECK (
+    EXISTS (
+        SELECT 1
+        FROM public.jobs j
+        JOIN public.profiles p
+          ON p.hospital_id = j.hospital_id
+        WHERE j.id = applications.job_id
+        AND p.user_id = (SELECT auth.uid())
+        AND p.role IN ('recruiter', 'hr_manager', 'admin')
+    )
+);
+
+
+-- ==========================================
+-- FAQ POLICIES
+-- ==========================================
+
+CREATE POLICY "Active FAQs are readable"
+ON public.recruitment_faqs
+FOR SELECT
+TO anon, authenticated
+USING (
+    is_active = TRUE
+    AND (
+        hospital_id IS NULL
+        OR EXISTS (
+            SELECT 1
+            FROM public.profiles p
+            WHERE p.user_id = (SELECT auth.uid())
+            AND p.hospital_id = recruitment_faqs.hospital_id
+        )
+    )
+);
+
+
+-- ==========================================
+-- CONVERSATION POLICIES
+-- ==========================================
+
+CREATE POLICY "Users can read their conversations"
+ON public.conversations
+FOR SELECT
+TO authenticated
+USING (user_id = (SELECT auth.uid()));
+
+CREATE POLICY "Users can create their conversations"
+ON public.conversations
+FOR INSERT
+TO authenticated
+WITH CHECK (user_id = (SELECT auth.uid()));
+
+
+-- ==========================================
+-- MESSAGE POLICIES
+-- ==========================================
+
+CREATE POLICY "Users can read their messages"
+ON public.messages
+FOR SELECT
+TO authenticated
+USING (
+    EXISTS (
+        SELECT 1
+        FROM public.conversations c
+        WHERE c.id = messages.conversation_id
+        AND c.user_id = (SELECT auth.uid())
+    )
+);
+
+CREATE POLICY "Users can insert their messages"
+ON public.messages
+FOR INSERT
+TO authenticated
+WITH CHECK (
+    sender = 'user'
+    AND EXISTS (
+        SELECT 1
+        FROM public.conversations c
+        WHERE c.id = messages.conversation_id
+        AND c.user_id = (SELECT auth.uid())
+    )
+);

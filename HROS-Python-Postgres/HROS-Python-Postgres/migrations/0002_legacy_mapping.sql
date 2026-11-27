@@ -1,0 +1,13 @@
+-- OPTIONAL ADAPTATION HELPERS. Review these against your actual imported schema first.
+-- Source schema uses public.profiles with auth.users FK. Target maps auth identities to user_profiles.
+-- If the legacy public.profiles table has been imported and auth.users has been replaced by a new identity provider,
+-- insert identity mappings explicitly; never assume a UUID mapping without a verified export/import.
+--
+-- Example (run only after mapping users):
+-- INSERT INTO user_profiles(user_id,role,hospital_id)
+-- SELECT user_id,role,hospital_id FROM legacy_profiles
+-- ON CONFLICT(user_id) DO UPDATE SET role=EXCLUDED.role,hospital_id=EXCLUDED.hospital_id;
+--
+-- Keep existing primary IDs for hospitals/jobs/candidates/applications/interviews where feasible.
+-- Copy chat records from hros_chat_conversations/hros_chat_messages after user identity remapping.
+-- This file intentionally performs no destructive actions.
