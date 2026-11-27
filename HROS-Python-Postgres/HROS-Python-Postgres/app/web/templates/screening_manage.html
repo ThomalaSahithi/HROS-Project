@@ -12,17 +12,32 @@
 </header>
 
 <!-- Template Builder -->
-<details class="panel" style="padding:24px;margin-bottom:20px;">
+<details class="panel" style="padding:24px;margin-bottom:20px;" {% if vacancy_id %}open{% endif %}>
     <summary style="cursor:pointer;font-weight:600;font-size:14px;color:var(--color-accent,#6366f1);">+ Create New Screening Template</summary>
     <div style="margin-top:16px;">
-        <div style="display:flex;gap:12px;margin-bottom:16px;">
-            <div style="flex:1;">
-                <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Vacancy ID</label>
+        <div style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap;align-items:flex-end;">
+            <div style="flex:1;min-width:240px;">
+                <label class="form-label" style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Vacancy</label>
+                {% if vacancies %}
+                <select id="new-tmpl-vacancy" class="form-control" style="width:100%;padding:8px 10px;border:1px solid var(--color-border);border-radius:6px;font-size:13px;">
+                    <option value="">Select a vacancy…</option>
+                    {% for v in vacancies %}
+                    <option value="{{ v.id }}" {% if vacancy_id and (v.id|string) == (vacancy_id|string) %}selected{% endif %}>
+                        {{ v.title }}{% if v.department %} · {{ v.department }}{% endif %} ({{ v.status|title }})
+                    </option>
+                    {% endfor %}
+                </select>
+                {% else %}
                 <input type="text" id="new-tmpl-vacancy" placeholder="Paste vacancy UUID" value="{{ vacancy_id or '' }}"
-                       style="width:100%;padding:6px 10px;border:1px solid #e2e8f0;border-radius:6px;font-size:12px;">
+                       style="width:100%;padding:6px 10px;border:1px solid var(--color-border);border-radius:6px;font-size:12px;">
+                {% endif %}
             </div>
+            <button type="button" id="prefill-ai-q-btn" class="button button-ghost" style="font-size:12px;" onclick="prefillAiQuestions()">
+                ✨ Pre-fill with AI Questions
+            </button>
         </div>
-        <h4 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-bottom:8px;">Questions</h4>
+        <div id="builder-ai-preview" style="margin-bottom:12px;"></div>
+        <h4 class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;margin-bottom:8px;">Questions</h4>
         <div id="tmpl-questions"></div>
         <button type="button" class="button button-ghost" style="font-size:11px;margin-top:8px;" onclick="addQuestion()">+ Add Question</button>
         <div style="margin-top:16px;">
@@ -36,21 +51,28 @@
 <div style="display:grid;gap:16px;">
 {% for tmpl in templates %}
 <div class="panel" style="padding:24px;">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;gap:12px;flex-wrap:wrap;">
         <div>
             <h2 style="margin:0 0 4px;">{{ tmpl.job_title or 'Unknown Vacancy' }}</h2>
             <p class="muted" style="margin:0;font-size:12px;">Version {{ tmpl.version_no }} · {{ tmpl.questions|length if tmpl.questions else 0 }} questions</p>
         </div>
         <span class="badge badge-{{ tmpl.status }}">{{ tmpl.status|title }}</span>
     </div>
-    
+
     <!-- Questions preview -->
     {% if tmpl.questions %}
     <details style="margin-bottom:16px;">
-        <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--color-accent);">View Questions</summary>
+        <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--color-accent);">View Questions ({{ tmpl.questions|length }})</summary>
         <ol style="margin-top:10px;padding-left:18px;font-size:13px;">
         {% for q in tmpl.questions %}
-            <li style="margin-bottom:6px;">{{ q.text }} <span class="badge badge-submitted" style="font-size:10px;padding:1px 5px;">{{ q.answer_type }}</span></li>
+            {% set atype = {'long_text': 'Detailed response', 'short_text': 'Short answer', 'multiple_choice': 'Multiple choice', 'yes_no': 'Yes / No', 'numeric': 'Number'}.get(q.answer_type, q.answer_type|replace('_',' ')|title) %}
+            <li style="margin-bottom:8px;">
+                {{ q.text }}
+                <span class="badge badge-submitted" style="font-size:10px;padding:1px 6px;margin-left:4px;">{{ atype }}</span>
+                {% if q.rubric is mapping and q.rubric.guidance %}
+                <div class="muted" style="font-size:12px;margin-top:2px;">What to look for: {{ q.rubric.guidance }}</div>
+                {% endif %}
+            </li>
         {% endfor %}
         </ol>
     </details>
@@ -59,7 +81,7 @@
     <!-- Screening responses for this template -->
     {% if tmpl.screenings %}
     <div>
-        <h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-bottom:8px;">Candidate Responses ({{ tmpl.screenings|length }})</h3>
+        <h3 class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;margin-bottom:8px;">Candidate Responses ({{ tmpl.screenings|length }})</h3>
         <div class="table-wrapper">
             <table class="data-table">
                 <thead><tr><th>Candidate</th><th>Status</th><th>Score</th><th>Actions</th></tr></thead>
@@ -69,33 +91,35 @@
                     <td>{{ sc.candidate_name or '—' }}</td>
                     <td><span class="badge badge-{{ 'selected' if sc.status == 'completed' else 'under_review' if sc.status == 'needs_hr_review' else 'submitted' }}">{{ sc.status|replace('_',' ')|title }}</span></td>
                     <td>{% if sc.score is not none %}{{ sc.score|round(0)|int }}%{% else %}—{% endif %}</td>
-                    <td style="display:flex;gap:6px;">
-                        {% if sc.status in ['submitted','needs_hr_review'] %}
+                    <td style="display:flex;gap:6px;flex-wrap:wrap;">
+                        {% if sc.status in ['submitted','needs_hr_review','completed'] %}
                         <button class="button button-ghost" style="font-size:11px;padding:3px 8px;"
-                            onclick="generateSummary('{{ sc.id }}')">AI Summary</button>
+                            onclick="generateSummary('{{ sc.id }}', '{{ tmpl.id }}')">AI Summary</button>
                         {% endif %}
-                        <a href="/screening/{{ sc.id }}/view" class="button button-ghost" style="font-size:11px;padding:3px 8px;">View</a>
+                        <a href="/screenings/{{ sc.id }}/form" class="button button-ghost" style="font-size:11px;padding:3px 8px;">View Answers</a>
+                        <a href="/applications/{{ sc.application_id }}" class="button button-ghost" style="font-size:11px;padding:3px 8px;">Application</a>
                     </td>
                 </tr>
                 {% endfor %}
                 </tbody>
             </table>
         </div>
+        <div id="sc-summary-{{ tmpl.id }}" style="margin-top:12px;"></div>
     </div>
     {% endif %}
 
-    <div style="display:flex;gap:8px;margin-top:12px;">
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
         {% if tmpl.status == 'draft' %}
         <form method="post" action="/api/v1/screening-templates/{{ tmpl.id }}/publish">
             <button class="button" style="font-size:12px;">Publish Template</button>
         </form>
         {% endif %}
-        <button class="button button-ghost" style="font-size:12px;"
+        <button id="ai-gen-btn-{{ tmpl.id }}" class="button button-ghost" style="font-size:12px;"
             data-ai-btn data-endpoint="/api/v1/ai/generate-questions/{{ tmpl.vacancy_id }}" data-result-container="ai-q-{{ tmpl.id }}">
             🤖 Generate AI Questions
         </button>
     </div>
-    <div id="ai-q-{{ tmpl.id }}" style="margin-top:8px;"></div>
+    <div id="ai-q-{{ tmpl.id }}" style="margin-top:10px;"></div>
 </div>
 {% endfor %}
 </div>
@@ -110,33 +134,46 @@
 <script>
 // --- Template Builder ---
 let qCounter = 0;
-function addQuestion() {
+function addQuestion(prefill = null) {
     qCounter++;
     const qid = `q${qCounter}`;
     const div = document.createElement('div');
     div.id = `tmpl-q-${qCounter}`;
-    div.style.cssText = 'border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-bottom:10px;';
+    div.className = 'sub-card';
+    div.style.cssText = 'padding:12px;margin-bottom:10px;';
     div.innerHTML = `
-        <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center;">
-            <span style="font-weight:700;font-size:12px;color:#718096;">Q${qCounter}</span>
-            <input data-field="text" type="text" placeholder="Question text…" style="flex:1;padding:5px 8px;border:1px solid #e2e8f0;border-radius:4px;font-size:12px;">
-            <select data-field="answer_type" onchange="toggleOptions(this)" style="padding:5px;border:1px solid #e2e8f0;border-radius:4px;font-size:11px;">
-                <option value="short_text">Short text</option>
-                <option value="long_text">Long text</option>
+        <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center;flex-wrap:wrap;">
+            <span class="muted" style="font-weight:700;font-size:12px;">Q${qCounter}</span>
+            <input data-field="text" type="text" placeholder="Question text…" style="flex:1;min-width:200px;padding:6px 8px;border:1px solid var(--color-border);border-radius:4px;font-size:12px;">
+            <select data-field="answer_type" onchange="toggleOptions(this)" style="padding:6px;border:1px solid var(--color-border);border-radius:4px;font-size:11px;">
+                <option value="short_text">Short answer</option>
+                <option value="long_text">Detailed response</option>
                 <option value="multiple_choice">Multiple choice</option>
                 <option value="yes_no">Yes / No</option>
-                <option value="numeric">Numeric</option>
+                <option value="numeric">Number</option>
             </select>
-            <label style="display:flex;align-items:center;gap:3px;font-size:10px;"><input data-field="required" type="checkbox" checked> Req</label>
-            <button onclick="this.closest('[id^=tmpl-q]').remove()" style="background:none;border:none;cursor:pointer;color:#e53e3e;font-size:16px;" title="Remove">×</button>
+            <label style="display:flex;align-items:center;gap:4px;font-size:11px;"><input data-field="required" type="checkbox" checked> Required</label>
+            <button type="button" onclick="this.closest('[id^=tmpl-q]').remove()" style="background:none;border:none;cursor:pointer;color:var(--color-danger);font-size:16px;" title="Remove">×</button>
         </div>
         <div data-field="options-wrap" style="display:none;margin-top:6px;">
             <div data-field="options-list"></div>
-            <button type="button" onclick="addOption(this)" style="font-size:10px;background:none;border:1px dashed #cbd5e0;border-radius:4px;padding:2px 8px;cursor:pointer;margin-top:4px;">+ Option</button>
+            <button type="button" onclick="addOption(this)" style="font-size:10px;background:none;border:1px dashed var(--color-border);border-radius:4px;padding:2px 8px;cursor:pointer;margin-top:4px;">+ Option</button>
         </div>
     `;
     div.dataset.qid = qid;
     document.getElementById('tmpl-questions').appendChild(div);
+
+    if (prefill) {
+        div.querySelector('[data-field="text"]').value = prefill.text || '';
+        const sel = div.querySelector('[data-field="answer_type"]');
+        if (prefill.answer_type) sel.value = prefill.answer_type;
+        div.querySelector('[data-field="required"]').checked = prefill.required !== false;
+        toggleOptions(sel);
+        if (Array.isArray(prefill.options) && prefill.options.length) {
+            const optBtn = div.querySelector('[data-field="options-wrap"] button');
+            prefill.options.forEach(opt => addOption(optBtn, opt));
+        }
+    }
 }
 
 function toggleOptions(sel) {
@@ -144,21 +181,53 @@ function toggleOptions(sel) {
     wrap.style.display = sel.value === 'multiple_choice' ? 'block' : 'none';
 }
 
-function addOption(btn) {
+function addOption(btn, value = '') {
     const list = btn.previousElementSibling;
     const inp = document.createElement('div');
     inp.style.cssText = 'display:flex;gap:4px;align-items:center;margin-bottom:4px;';
-    inp.innerHTML = `<input type="text" placeholder="Option text" style="flex:1;padding:3px 6px;border:1px solid #e2e8f0;border-radius:4px;font-size:11px;">
-        <button onclick="this.parentElement.remove()" style="background:none;border:none;cursor:pointer;color:#e53e3e;font-size:14px;">×</button>`;
+    inp.innerHTML = `<input type="text" placeholder="Option text" style="flex:1;padding:4px 6px;border:1px solid var(--color-border);border-radius:4px;font-size:11px;">
+        <button type="button" onclick="this.parentElement.remove()" style="background:none;border:none;cursor:pointer;color:var(--color-danger);font-size:14px;">×</button>`;
+    if (value) inp.querySelector('input').value = value;
     list.appendChild(inp);
 }
 
 // Add initial question
 addQuestion();
 
+async function prefillAiQuestions() {
+    const vacancyId = document.getElementById('new-tmpl-vacancy').value.trim();
+    if (!vacancyId) { showToast('Please select a vacancy first.', 'error'); return; }
+    const btn = document.getElementById('prefill-ai-q-btn');
+    const preview = document.getElementById('builder-ai-preview');
+    btn.disabled = true;
+    const orig = btn.textContent;
+    btn.innerHTML = '<span class="spinner"></span> Generating…';
+    preview.innerHTML = '<div class="skeleton" style="height:48px;border-radius:8px;"></div>';
+    try {
+        const r = await fetch(`/api/v1/ai/generate-questions/${encodeURIComponent(vacancyId)}`, {
+            method: 'POST', credentials: 'same-origin'
+        });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.detail || 'Failed to generate questions');
+        preview.innerHTML = window.formatHrosAiResult ? window.formatHrosAiResult(data) : '';
+        if (Array.isArray(data.questions) && data.questions.length) {
+            document.getElementById('tmpl-questions').innerHTML = '';
+            qCounter = 0;
+            data.questions.forEach(q => addQuestion(q));
+            showToast(`Loaded ${data.questions.length} suggested questions into the builder.`, 'success');
+        }
+    } catch (e) {
+        preview.innerHTML = `<div class="alert alert-danger">${e.message || 'Failed to generate questions'}</div>`;
+        showToast(e.message || 'Failed', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+    }
+}
+
 async function createTemplate() {
     const vacancyId = document.getElementById('new-tmpl-vacancy').value.trim();
-    if (!vacancyId) { showToast('Enter a vacancy ID.', 'error'); return; }
+    if (!vacancyId) { showToast('Select a vacancy first.', 'error'); return; }
     const questionDivs = document.querySelectorAll('#tmpl-questions > [id^=tmpl-q]');
     const questions = [];
     questionDivs.forEach((div, i) => {
@@ -180,23 +249,31 @@ async function createTemplate() {
         const r = await fetch('/api/v1/screening-templates', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
+            credentials: 'same-origin',
             body: JSON.stringify({vacancy_id: vacancyId, questions}),
         });
         if (!r.ok) throw new Error((await r.json()).detail || 'Failed');
         showToast('Template created!', 'success');
-        setTimeout(() => location.reload(), 1200);
+        setTimeout(() => location.reload(), 1000);
     } catch(e) { showToast(e.message, 'error'); }
 }
 
 // --- AI Summary ---
-async function generateSummary(screeningId) {
-    showToast('Generating AI summary…', 'info');
+async function generateSummary(screeningId, templateId) {
+    const target = document.getElementById(`sc-summary-${templateId}`);
+    if (target) target.innerHTML = '<div class="skeleton" style="height:48px;border-radius:8px;"></div>';
     try {
-        const r = await fetch(`/api/v1/ai/screening-summary/${screeningId}`, {method:'POST'});
+        const r = await fetch(`/api/v1/ai/screening-summary/${screeningId}`, {method:'POST', credentials:'same-origin'});
         const d = await r.json();
-        if (r.ok) showToast('AI summary generated!', 'success');
-        else showToast(d.detail || 'Failed', 'error');
-    } catch(e) { showToast('Request failed', 'error'); }
+        if (!r.ok) throw new Error(d.detail || 'Failed');
+        if (target && window.formatHrosAiResult) {
+            target.innerHTML = window.formatHrosAiResult(d);
+        }
+        showToast('AI summary generated!', 'success');
+    } catch(e) {
+        if (target) target.innerHTML = `<div class="alert alert-danger">${e.message || 'Request failed'}</div>`;
+        showToast(e.message || 'Request failed', 'error');
+    }
 }
 </script>
 {% endblock %}

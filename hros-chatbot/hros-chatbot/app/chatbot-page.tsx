@@ -1231,7 +1231,7 @@ export default function HROSChatbotPage() {
                   </div>
                 </div>
               </div>
-              <p className={`text-[11px] leading-5 ${mutedText}`}>Your theme preference is stored in this browser. Conversation data remains protected by your HROS sign-in and Supabase row-level security.</p>
+              <p className={`text-[11px] leading-5 ${mutedText}`}>Your theme preference is stored in this browser. Conversation data remains protected by your HROS sign-in and role-based access control.</p>
             </div>
           </section>
         </div>

@@ -1,7 +1,7 @@
-﻿"use client";
+"use client";
 
 import { useMemo, useState } from "react";
-import { CalendarDays, Clock3, Search, Users, Video, MapPin, Phone, RefreshCw } from "lucide-react";
+import { CalendarDays, Clock3, Search, Users, Video, MapPin, Phone } from "lucide-react";
 import { InterviewScheduler } from "@/components/interview-scheduler";
 
 type Interview = {

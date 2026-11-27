@@ -1,12 +1,24 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
+
+type ScreeningOverride = {
+  overridden_score: number | null;
+  overridden_outcome: string;
+  reason: string;
+  overridden_by: string;
+  overridden_at: string;
+};
 
 type ScreeningRecord = {
   id: string;
   status: string;
   submitted_at?: string | null;
+  questions?: Question[];
+  answers?: Record<string, string>;
   evaluation?: unknown;
+  hr_override?: ScreeningOverride | null;
 };
 
 type Question = {
@@ -581,20 +593,29 @@ export default function HrScreeningManager({
   candidateName,
   screening,
 }: Props) {
+  const router = useRouter();
   const [templateId, setTemplateId] = useState("");
   const [screeningId, setScreeningId] = useState(screening?.id ?? "");
   const [questions, setQuestions] = useState<Question[]>(starterQuestions);
-  const [decision, setDecision] = useState("advance");
-  const [reason, setReason] = useState("");
   const [evaluation, setEvaluation] = useState<unknown>(
     screening?.evaluation ?? null
   );
+  const [hrOverride, setHrOverride] = useState<ScreeningOverride | null>(
+    screening?.hr_override ?? null
+  );
+  const [overrideScore, setOverrideScore] = useState(
+    screening?.hr_override?.overridden_score != null
+      ? String(screening.hr_override.overridden_score)
+      : ""
+  );
+  const [overrideOutcome, setOverrideOutcome] = useState(
+    screening?.hr_override?.overridden_outcome ?? "hr_approved"
+  );
+  const [overrideReason, setOverrideReason] = useState("");
   const [rankings, setRankings] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-
-  const existingScreening = Boolean(screeningId);
 
   async function run(action: string, extra: Record<string, unknown> = {}) {
     setBusy(true);
@@ -610,11 +631,16 @@ export default function HrScreeningManager({
       } else if (action === "invite") {
         setScreeningId(result.screening_id);
         setMessage("Screening invitation created successfully.");
+        router.refresh();
       } else if (action === "evaluate") {
-        setEvaluation(result);
-        setMessage("Screening evaluation completed. HR review is still required.");
-      } else if (action === "human_decision") {
-        setMessage("HR decision recorded successfully.");
+        setEvaluation(result.evaluation ?? result);
+        setMessage("Screening evaluation completed. Preserved answers and advisory rubric score are ready for HR review.");
+        router.refresh();
+      } else if (action === "override_screening") {
+        setHrOverride(result.hr_override ?? null);
+        setOverrideReason("");
+        setMessage("HR screening evaluation override saved in audit log.");
+        router.refresh();
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -785,61 +811,120 @@ export default function HrScreeningManager({
         )}
       </div>
 
+      {screening?.questions && screening.questions.length > 0 && (
+        <div className="rounded-lg border border-slate-200 bg-white p-4">
+          <h4 className="font-semibold text-slate-900">Preserved Candidate Screening Answers</h4>
+          <p className="mt-1 text-xs text-slate-500">
+            Original candidate responses are stored verbatim alongside rubric criteria and are never overwritten by scoring or HR overrides.
+          </p>
+          <div className="mt-3 space-y-3">
+            {screening.questions.map((q, idx) => {
+              const ans = screening.answers?.[q.id] ?? "";
+              return (
+                <div key={q.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <p className="text-xs font-semibold text-slate-500">
+                    Question {idx + 1} ({q.answer_type.replace("_", " ")})
+                  </p>
+                  <p className="mt-0.5 text-sm font-medium text-slate-900">{q.text}</p>
+                  <p className="mt-2 rounded-md border border-slate-200 bg-white p-2.5 text-sm text-slate-800">
+                    {ans.trim() ? ans : "No response submitted yet."}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {Boolean(evaluation || screening?.evaluation) && (
         <div className="rounded-lg border border-slate-200 bg-white p-4">
           <h4 className="font-semibold text-slate-900">Screening evaluation</h4>
           <div className="mt-4"><ScreeningEvaluation value={evaluation ?? screening?.evaluation} /></div>
           <p className="mt-2 text-xs text-amber-700">
-            Advisory assessment only. HR must review the candidate's answers and make the hiring decision.
+            Advisory assessment only. HR must review the candidate&apos;s answers and make the hiring decision.
           </p>
         </div>
       )}
 
       {screeningId && (
         <div className="rounded-lg border border-slate-200 bg-white p-4">
-          <h4 className="font-semibold text-slate-900">Record HR decision</h4>
-          <p className="mt-1 text-sm text-slate-600">
-            The decision and reason are recorded in the recruitment audit log.
-          </p>
-          <label className="mt-3 block text-sm font-medium text-slate-700">
-            Decision
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="font-semibold text-slate-900">HR Screening Evaluation Override</h4>
+              <p className="mt-1 text-xs text-slate-500">
+                Override advisory screening scoring or outcome with a mandatory audit reason. Original answers remain preserved.
+              </p>
+            </div>
+            {hrOverride && (
+              <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
+                Override Applied ({hrOverride.overridden_outcome.replaceAll("_", " ")})
+              </span>
+            )}
+          </div>
+
+          {hrOverride && (
+            <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950">
+              <p>
+                <strong>HR Override Score:</strong>{" "}
+                {hrOverride.overridden_score != null ? `${hrOverride.overridden_score}%` : "Outcome only"} ·{" "}
+                <strong>Outcome:</strong> {hrOverride.overridden_outcome.replaceAll("_", " ")}
+              </p>
+              <p className="mt-1">
+                <strong>Reason:</strong> {hrOverride.reason} (by {hrOverride.overridden_by})
+              </p>
+            </div>
+          )}
+
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="block text-xs font-semibold text-slate-700">
+              Override Score (0–100, optional)
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={overrideScore}
+                onChange={(e) => setOverrideScore(e.target.value)}
+                placeholder="e.g. 92"
+                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
+              />
+            </label>
+            <label className="block text-xs font-semibold text-slate-700">
+              Override Outcome
+              <select
+                value={overrideOutcome}
+                onChange={(e) => setOverrideOutcome(e.target.value)}
+                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              >
+                <option value="hr_approved">HR Approved</option>
+                <option value="requires_clarification">Requires Clarification</option>
+                <option value="failed_criterion">Failed Mandatory Criterion</option>
+              </select>
+            </label>
+          </div>
+          <label className="mt-3 block text-xs font-semibold text-slate-700">
+            Override Audit Reason (min 5 characters)
+            <textarea
+              rows={2}
+              value={overrideReason}
+              onChange={(e) => setOverrideReason(e.target.value)}
+              placeholder="Explain why HR is adjusting or confirming the advisory evaluation..."
+              className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm text-slate-900"
+            />
           </label>
-          <select
-            value={decision}
-            onChange={(event) => setDecision(event.target.value)}
-            className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm"
-          >
-            <option value="advance">Advance</option>
-            <option value="hold">Hold</option>
-            <option value="not_advanced">Do not advance</option>
-            <option value="select">Select</option>
-          </select>
-          <label className="mt-3 block text-sm font-medium text-slate-700">
-            Reason (at least 10 characters)
-          </label>
-          <textarea
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            rows={3}
-            maxLength={2000}
-            className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm"
-            placeholder="Document the evidence and reasoning for this decision."
-          />
           <button
             type="button"
-            disabled={busy || reason.trim().length < 10}
-            onClick={() => {
-              if (window.confirm("Record this HR decision in the audit log?")) {
-                run("human_decision", {
-                  application_id: applicationId,
-                  decision,
-                  reason,
-                });
-              }
-            }}
-            className="mt-3 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            disabled={busy || overrideReason.trim().length < 5}
+            onClick={() =>
+              void run("override_screening", {
+                screening_id: screeningId,
+                overridden_score: overrideScore === "" ? null : Number(overrideScore),
+                overridden_outcome: overrideOutcome,
+                reason: overrideReason.trim(),
+              })
+            }
+            className="mt-3 rounded-md border border-slate-800 bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
           >
-            Record HR decision
+            Save HR Screening Override
           </button>
         </div>
       )}

@@ -8,7 +8,6 @@ import {
   Sun,
   Moon,
   Monitor,
-  LogOut,
   ChevronDown,
   Check,
 } from "lucide-react";

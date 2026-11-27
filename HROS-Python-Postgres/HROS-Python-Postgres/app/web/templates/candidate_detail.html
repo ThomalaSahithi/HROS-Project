@@ -15,9 +15,9 @@
     </div>
 </header>
 
-<div style="display:grid;grid-template-columns:2fr 1fr;gap:20px;">
+<div class="detail-grid">
 <!-- Left column -->
-<div>
+<div class="detail-main">
     <!-- Extracted Profile from Resume -->
     {% if resume and resume.extracted_json %}
     <div class="panel" style="padding:24px;margin-bottom:20px;">
@@ -70,14 +70,14 @@
         {% endif %}
 
         <!-- Education -->
-        {% if resume.extracted_json.education or (resume.extracted_json.profile and resume.extracted_json.profile.education) %}
+        {% set edu_raw = resume.extracted_json.education if resume.extracted_json.education else (resume.extracted_json.profile.education if resume.extracted_json.profile is mapping else none) %}
+        {% if edu_raw %}
         <div style="margin-bottom:16px;">
-            <h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-bottom:8px;">Education</h3>
-            {% set edu_items = resume.extracted_json.education if resume.extracted_json.education else resume.extracted_json.profile.education %}
-            {% if edu_items is iterable and edu_items is not string and edu_items is not mapping %}
-                {% for edu in edu_items %}
+            <h3 class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;margin-bottom:8px;">Education</h3>
+            {% if edu_raw is sequence and edu_raw is not string and edu_raw is not mapping %}
+                {% for edu in edu_raw %}
                     {% if edu is mapping %}
-                    <div style="padding:8px 12px;background:#f7fafc;border-radius:6px;margin-bottom:6px;font-size:13px;">
+                    <div class="sub-card">
                         <strong>{{ edu.degree or edu.title or '' }}</strong>
                         {% if edu.field %} in {{ edu.field }}{% endif %}
                         {% if edu.institution %}<br><span class="muted">{{ edu.institution }}</span>{% endif %}
@@ -88,56 +88,60 @@
                     {% endif %}
                 {% endfor %}
             {% else %}
-                <p style="font-size:13px;white-space:pre-wrap;">{{ edu_items }}</p>
+                <p style="font-size:13px;white-space:pre-wrap;">{{ edu_raw }}</p>
             {% endif %}
         </div>
         {% endif %}
 
         <!-- Experience -->
-        {% if resume.extracted_json.experience or (resume.extracted_json.profile and resume.extracted_json.profile.experience) %}
+        {% set exp_raw = resume.extracted_json.experience if resume.extracted_json.experience else (resume.extracted_json.profile.experience if resume.extracted_json.profile is mapping else none) %}
+        {% if exp_raw %}
         <div style="margin-bottom:16px;">
-            <h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-bottom:8px;">Experience</h3>
-            {% set exp_items = resume.extracted_json.experience if resume.extracted_json.experience else resume.extracted_json.profile.experience %}
-            {% if exp_items is iterable and exp_items is not string and exp_items is not mapping %}
-                {% for exp in exp_items %}
+            <h3 class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;margin-bottom:8px;">Experience</h3>
+            {% if exp_raw is sequence and exp_raw is not string and exp_raw is not mapping %}
+                {% for exp in exp_raw %}
                     {% if exp is mapping %}
-                    <div style="padding:8px 12px;background:#f7fafc;border-radius:6px;margin-bottom:6px;font-size:13px;">
+                    <div class="sub-card">
                         <strong>{{ exp.title or exp.role or '' }}</strong>
                         {% if exp.company %} at {{ exp.company }}{% endif %}
                         {% if exp.start_date or exp.end_date %}<span class="muted"> · {{ exp.start_date or '' }} - {{ exp.end_date or '' }}</span>{% endif %}
-                        {% if exp.description %}<p style="margin:4px 0 0;font-size:12px;color:#4a5568;">{{ exp.description }}</p>{% endif %}
+                        {% if exp.description %}<p class="muted" style="margin:4px 0 0;font-size:12px;">{{ exp.description }}</p>{% endif %}
                     </div>
                     {% else %}
                     <p style="font-size:13px;white-space:pre-wrap;">{{ exp }}</p>
                     {% endif %}
                 {% endfor %}
             {% else %}
-                <p style="font-size:13px;white-space:pre-wrap;">{{ exp_items }}</p>
+                <p style="font-size:13px;white-space:pre-wrap;">{{ exp_raw }}</p>
             {% endif %}
         </div>
         {% endif %}
 
         <!-- Extracted Skills in Resume -->
-        {% if resume.extracted_json.skills or (resume.extracted_json.profile and resume.extracted_json.profile.skills) %}
+        {% set json_skills = resume.extracted_json.skills if resume.extracted_json.skills else (resume.extracted_json.profile.skills if resume.extracted_json.profile is mapping else none) %}
+        {% if json_skills %}
         <div style="margin-bottom:16px;">
-            <h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-bottom:8px;">Extracted Skills</h3>
-            {% set json_skills = resume.extracted_json.skills if resume.extracted_json.skills else resume.extracted_json.profile.skills %}
+            <h3 class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;margin-bottom:8px;">Extracted Skills</h3>
+            {% if json_skills is sequence and json_skills is not string and json_skills is not mapping %}
             <div style="display:flex;flex-wrap:wrap;gap:6px;">
                 {% for sk in json_skills %}
-                <span class="skill-tag" style="padding:4px 10px;border-radius:12px;font-size:12px;background:#edf2f7;">
-                    {% if sk is mapping %}{{ sk.name or sk.value or sk }}{% else %}{{ sk }}{% endif %}
+                <span class="skill-tag" style="padding:4px 10px;border-radius:12px;font-size:12px;">
+                    {% if sk is mapping %}{{ sk.name or sk.value or sk.skill or '' }}{% else %}{{ sk }}{% endif %}
                 </span>
                 {% endfor %}
             </div>
+            {% else %}
+            <p style="font-size:13px;">{{ json_skills }}</p>
+            {% endif %}
         </div>
         {% endif %}
 
         <!-- Certifications -->
-        {% if resume.extracted_json.certifications or (resume.extracted_json.profile and resume.extracted_json.profile.certifications) %}
+        {% set cert_items = resume.extracted_json.certifications if resume.extracted_json.certifications else (resume.extracted_json.profile.certifications if resume.extracted_json.profile is mapping else none) %}
+        {% if cert_items %}
         <div>
-            <h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-bottom:8px;">Certifications</h3>
-            {% set cert_items = resume.extracted_json.certifications if resume.extracted_json.certifications else resume.extracted_json.profile.certifications %}
-            {% if cert_items is iterable and cert_items is not string and cert_items is not mapping %}
+            <h3 class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;margin-bottom:8px;">Certifications</h3>
+            {% if cert_items is sequence and cert_items is not string and cert_items is not mapping %}
                 <p style="font-size:13px;">{{ cert_items | join(', ') }}</p>
             {% else %}
                 <p style="font-size:13px;">{{ cert_items }}</p>
@@ -153,7 +157,7 @@
         <h2 style="margin-bottom:16px;">Skills</h2>
         <div style="display:flex;flex-wrap:wrap;gap:8px;">
             {% for s in skills %}
-            <span class="skill-tag" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:16px;background:#f1f5f9;font-size:13px;">
+            <span class="skill-tag" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:16px;font-size:13px;">
                 <span>{{ s.display_name }}</span>
                 <span class="badge badge-{{ s.verification_status }}">{{ s.verification_status }}</span>
             </span>
@@ -228,38 +232,39 @@
 </div>
 
 <!-- Right column: HR Actions -->
-<div>
+<div class="detail-sidebar">
     <!-- Match score -->
     {% if match %}
+    {% set match_score = match.total_score or 0 %}
     <div class="panel" style="padding:20px;margin-bottom:16px;">
         <h3 style="margin:0 0 12px;">Match Analysis</h3>
         <div style="text-align:center;margin-bottom:16px;">
-            <div style="font-size:48px;font-weight:800;color:{% if match.total_score >= 70 %}var(--color-success){% elif match.total_score >= 40 %}var(--color-warning){% else %}var(--color-danger){% endif %}">
-                {{ match.total_score|round(0)|int }}%
+            <div style="font-size:48px;font-weight:800;color:{% if match_score >= 70 %}var(--color-success){% elif match_score >= 40 %}var(--color-warning){% else %}var(--color-danger){% endif %}">
+                {{ match_score|round(0)|int }}%
             </div>
             <div class="text-muted" style="font-size:12px;">Compatibility Score</div>
         </div>
-        {% if match.gaps and match.gaps.missing_mandatory %}
+        {% if match.gaps is mapping and match.gaps.missing_mandatory %}
         <div style="margin-bottom:12px;">
             <strong style="font-size:12px;">Missing Requirements</strong>
             <ul style="padding-left:14px;margin:4px 0;font-size:12px;">
                 {% for gap in match.gaps.missing_mandatory[:5] %}
-                <li style="color:var(--color-danger);">{{ gap.requirement }}</li>
+                <li style="color:var(--color-danger);">{{ gap.requirement if gap is mapping else gap }}</li>
                 {% endfor %}
             </ul>
         </div>
         {% endif %}
-        {% if match.gaps and match.gaps.matched %}
+        {% if match.gaps is mapping and match.gaps.matched %}
         <div>
             <strong style="font-size:12px;">Matched</strong>
             <ul style="padding-left:14px;margin:4px 0;font-size:12px;">
                 {% for m in match.gaps.matched[:5] %}
-                <li style="color:var(--color-success);">{{ m.requirement }}</li>
+                <li style="color:var(--color-success);">{{ m.requirement if m is mapping else m }}</li>
                 {% endfor %}
             </ul>
         </div>
         {% endif %}
-        {% if match.warnings %}
+        {% if match.warnings and match.warnings is sequence and match.warnings is not string %}
         <div class="alert alert-warning" style="margin-top:12px;font-size:12px;">
             {% for w in match.warnings %}<div>⚠ {{ w }}</div>{% endfor %}
         </div>
@@ -292,17 +297,49 @@
     </div>
     {% endif %}
 
-    <!-- Interviews for this candidate -->
+    <!-- Interviews & Submitted Feedback for this candidate -->
     {% if interviews %}
     <div class="panel" style="padding:20px;">
-        <h3 style="margin:0 0 12px;">Interviews</h3>
+        <h3 style="margin:0 0 12px;">Interviews &amp; Feedback</h3>
         {% for iv in interviews %}
-        <div class="timeline-item">
-            <div class="timeline-content">
-                <strong>{{ iv.interview_round }}</strong>
-                <span class="badge badge-{{ iv.interview_status }}" style="margin-left:6px;font-size:10px;">{{ iv.interview_status }}</span>
-                <p style="font-size:12px;margin:4px 0;color:#718096;">{{ iv.scheduled_at.strftime('%d %b %Y %H:%M') if iv.scheduled_at else '—' }}</p>
-                <a href="/interviews/{{ iv.id }}" class="button button-ghost" style="font-size:11px;padding:3px 8px;">View</a>
+        <div class="timeline-item" style="margin-bottom:14px;">
+            <div class="timeline-content" style="width:100%;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <strong>{{ iv.interview_round }}</strong>
+                    <span class="badge badge-{{ iv.interview_status }}" style="font-size:10px;">{{ iv.interview_status|replace('_',' ')|title }}</span>
+                </div>
+                {% if iv.job_title %}
+                <div class="muted" style="font-size:12px;margin-top:2px;">{{ iv.job_title }}</div>
+                {% endif %}
+                <p class="muted" style="font-size:12px;margin:4px 0;">{{ iv.scheduled_at.strftime('%d %b %Y %H:%M') if iv.scheduled_at else '—' }}</p>
+
+                {% if iv.feedback %}
+                {% set fb = iv.feedback %}
+                <div class="feedback-card" style="margin-top:8px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+                        <span style="font-weight:700;color:#d69e2e;">{{ '★' * (fb.overall_rating or 0) }}{{ '☆' * (5 - (fb.overall_rating or 0)) }} <span class="muted" style="font-weight:500;">({{ fb.overall_rating }}/5)</span></span>
+                        <span class="badge badge-submitted" style="font-size:10px;">{{ fb.recommendation|replace('_',' ')|title }}</span>
+                    </div>
+                    <div class="muted" style="font-size:11px;margin-bottom:6px;">
+                        Technical: <strong>{{ fb.technical_score }}/10</strong> ·
+                        Communication: <strong>{{ fb.communication_score }}/10</strong> ·
+                        Culture Fit: <strong>{{ fb.culture_fit_score }}/10</strong>
+                    </div>
+                    {% if fb.strengths %}
+                    <div style="font-size:12px;margin-bottom:4px;"><strong>Strengths:</strong> {{ fb.strengths }}</div>
+                    {% endif %}
+                    {% if fb.concerns %}
+                    <div style="font-size:12px;margin-bottom:4px;"><strong>Concerns:</strong> {{ fb.concerns }}</div>
+                    {% endif %}
+                    {% if fb.detailed_notes %}
+                    <div class="muted" style="font-size:12px;white-space:pre-wrap;"><strong>Notes:</strong> {{ fb.detailed_notes }}</div>
+                    {% endif %}
+                </div>
+                {% endif %}
+
+                <div style="margin-top:8px;">
+                    <a href="/interviews/{{ iv.id }}" class="button button-ghost" style="font-size:11px;padding:3px 8px;">View Interview</a>
+                </div>
             </div>
         </div>
         {% endfor %}
@@ -322,7 +359,7 @@ async function submitDecision(e) {
     result.textContent = 'Saving…';
     try {
         const resp = await fetch(`/api/v1/applications/${appId}/human-decision`, {
-            method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(data)
+            method: 'POST', headers: {'Content-Type':'application/json'}, credentials: 'same-origin', body: JSON.stringify(data)
         });
         const json = await resp.json();
         if (!resp.ok) throw new Error(json.detail || 'Failed');

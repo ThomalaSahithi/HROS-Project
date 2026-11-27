@@ -71,12 +71,23 @@ class GeminiProvider(AIProvider):
 
     def __init__(self) -> None:
         from google import genai
+        from google.genai import types
 
         if not settings.gemini_api_key:
             raise ValueError("GEMINI_API_KEY is not configured")
 
-        self._client = genai.Client(api_key=settings.gemini_api_key)
-        self._model_id = settings.gemini_model
+        try:
+            self._client = genai.Client(
+                api_key=settings.gemini_api_key,
+                http_options=types.HttpOptions(timeout=12000),
+            )
+        except Exception:
+            self._client = genai.Client(api_key=settings.gemini_api_key)
+
+        configured_model = (settings.gemini_model or "").strip()
+        if not configured_model or configured_model == "gemini-3.8-flash":
+            configured_model = "gemini-2.5-flash"
+        self._model_id = configured_model
 
     @property
     def provider_name(self) -> str:
@@ -87,9 +98,9 @@ class GeminiProvider(AIProvider):
         return self._model_id
 
     @retry(
-        retry=retry_if_exception_type(Exception),
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=2, max=10),
+        retry=retry_if_exception_type((TimeoutError, ConnectionError)),
+        stop=stop_after_attempt(2),
+        wait=wait_exponential(multiplier=1, min=1, max=2),
         before_sleep=before_sleep_log(logger, logging.WARNING),
         reraise=True,
     )

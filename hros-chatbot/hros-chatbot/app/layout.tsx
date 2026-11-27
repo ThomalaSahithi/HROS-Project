@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist } from "next/font/google";
 import FloatingHROSChatbot from "@/components/floating-hros-chatbot";
+import SessionBridge from "@/components/session-bridge";
 import ThemeProvider from "@/components/theme-provider";
 import "./globals.css";
 
@@ -29,6 +30,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body className={`${geistSans.className} antialiased`}>
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+          <SessionBridge />
           {children}
           <FloatingHROSChatbot />
         </ThemeProvider>

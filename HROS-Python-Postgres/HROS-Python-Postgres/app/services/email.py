@@ -132,6 +132,17 @@ def get_email_adapter() -> ConsoleEmailAdapter | SMTPEmailAdapter:
     return ConsoleEmailAdapter()
 
 
+def send_email(to: str, subject: str, body: str) -> bool:
+    """Convenience wrapper to send a plain-text email via the configured adapter."""
+    return get_email_adapter().send(
+        EmailMessage(
+            to=to,
+            subject=subject,
+            body_text=body,
+        )
+    )
+
+
 def _fmt_dt(dt: Any) -> str:
     """Format an interview date and time."""
 

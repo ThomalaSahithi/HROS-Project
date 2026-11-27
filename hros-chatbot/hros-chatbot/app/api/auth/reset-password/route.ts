@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { handleMockResetPassword } from "@/lib/hros-mock-backend";
 
 export async function POST(request: Request) {
   try {
@@ -21,31 +22,45 @@ export async function POST(request: Request) {
       );
     }
 
-    const apiUrl = process.env.HROS_API_URL || "http://localhost:8000";
+    const apiUrl = process.env.HROS_API_URL?.trim() || "";
+    if (apiUrl) {
+      try {
+        const response = await fetch(
+          `${apiUrl}/api/v1/auth/reset-password`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              token: body.token,
+              password: body.password,
+            }),
+            cache: "no-store",
+          }
+        );
 
-    const response = await fetch(
-      `${apiUrl}/api/v1/auth/reset-password`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          token: body.token,
-          password: body.password,
-        }),
-        cache: "no-store",
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+          return NextResponse.json(
+            { error: result.detail || result.error || "Unable to reset your password. The link may have expired or already been used." },
+            { status: response.status }
+          );
+        }
+
+        return NextResponse.json(result);
+      } catch {
+        // Fall through to mock reset-password handler.
       }
-    );
-
-    const result = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      return NextResponse.json(
-        { error: result.detail || result.error || "Unable to reset your password. The link may have expired or already been used." },
-        { status: response.status }
-      );
     }
 
-    return NextResponse.json(result);
+    const mockResult = await handleMockResetPassword(body.token, body.password);
+    if (mockResult.status >= 400) {
+      return NextResponse.json(
+        { error: String(mockResult.data.detail || "Unable to reset your password.") },
+        { status: mockResult.status }
+      );
+    }
+    return NextResponse.json(mockResult.data, { status: mockResult.status });
   } catch {
     return NextResponse.json(
       { error: "Unable to connect to the password service. Please try again." },

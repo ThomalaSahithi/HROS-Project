@@ -1,0 +1,13 @@
+{
+  "name": "hros-project",
+  "private": true,
+  "workspaces": [
+    "hros-chatbot/hros-chatbot"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=hros-chatbot/hros-chatbot",
+    "build": "npm run build --workspace=hros-chatbot/hros-chatbot",
+    "start": "npm run start --workspace=hros-chatbot/hros-chatbot",
+    "lint": "npm run lint --workspace=hros-chatbot/hros-chatbot"
+  }
+}

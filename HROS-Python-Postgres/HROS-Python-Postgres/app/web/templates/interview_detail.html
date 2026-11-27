@@ -15,7 +15,7 @@
     </div>
 </header>
 
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px;align-items:start;">
 <!-- Interview Details -->
 <div class="panel" style="padding:24px;">
     <h2 style="margin-bottom:16px;">Interview Information</h2>
@@ -48,7 +48,7 @@
     <div style="display:flex;gap:10px;flex-wrap:wrap;">
         <button onclick="markComplete()" class="button" style="font-size:12px;">✓ Mark Complete</button>
         <button onclick="showReschedule()" class="button button-ghost" style="font-size:12px;">📅 Reschedule</button>
-        <button onclick="cancelInterview()" class="button button-danger" style="font-size:12px;">✕ Cancel</button>
+        <button onclick="showCancelForm()" class="button button-danger" style="font-size:12px;">✕ Cancel</button>
     </div>
 
     <!-- Reschedule form (hidden by default) -->
@@ -59,10 +59,20 @@
         </div>
         <div class="form-group" style="margin-bottom:12px;">
             <label class="form-label">Reason for Reschedule</label>
-            <textarea name="reason" class="form-control" rows="2" style="width:100%;padding:8px;border:1px solid var(--color-border);border-radius:6px;font-size:13px;" required></textarea>
+            <textarea name="reason" class="form-control" rows="2" style="width:100%;padding:8px;border:1px solid var(--color-border);border-radius:6px;font-size:13px;" minlength="5" required></textarea>
         </div>
         <button type="submit" class="button" style="font-size:12px;">Save New Time</button>
-        <button type="button" onclick="hideReschedule()" class="button button-ghost" style="font-size:12px;margin-left:8px;">Cancel</button>
+        <button type="button" onclick="hideReschedule()" class="button button-ghost" style="font-size:12px;margin-left:8px;">Close</button>
+    </form>
+
+    <!-- Cancel form (hidden by default) -->
+    <form id="cancel-form" style="display:none;margin-top:16px;" onsubmit="submitCancelInterview(event)">
+        <div class="form-group" style="margin-bottom:12px;">
+            <label class="form-label">Reason for Cancellation <span class="muted">(min 5 characters)</span></label>
+            <textarea name="reason" class="form-control" rows="2" style="width:100%;padding:8px;border:1px solid var(--color-border);border-radius:6px;font-size:13px;" minlength="5" required placeholder="Explain why the interview is being cancelled…"></textarea>
+        </div>
+        <button type="submit" class="button button-danger" style="font-size:12px;">Confirm Cancellation</button>
+        <button type="button" onclick="hideCancelForm()" class="button button-ghost" style="font-size:12px;margin-left:8px;">Close</button>
     </form>
     <div id="action-result" style="margin-top:10px;font-size:12px;"></div>
     {% endif %}
@@ -154,33 +164,53 @@
 <script>
 const INTERVIEW_ID = '{{ interview.id }}';
 
-function showReschedule() { document.getElementById('reschedule-form').style.display = 'block'; }
+function showReschedule() {
+    document.getElementById('cancel-form').style.display = 'none';
+    document.getElementById('reschedule-form').style.display = 'block';
+}
 function hideReschedule() { document.getElementById('reschedule-form').style.display = 'none'; }
+function showCancelForm() {
+    document.getElementById('reschedule-form').style.display = 'none';
+    document.getElementById('cancel-form').style.display = 'block';
+}
+function hideCancelForm() { document.getElementById('cancel-form').style.display = 'none'; }
 
-async function markComplete() {
-    if (!confirm('Mark this interview as completed?')) return;
-    const r = await fetch(`/api/v1/interviews/${INTERVIEW_ID}/complete`, {method:'POST'});
-    const d = await r.json();
-    if (r.ok) { showToast('Interview marked as completed', 'success'); location.reload(); }
-    else showToast(d.detail || 'Failed', 'error');
+function markComplete() {
+    confirmDialog('Mark this interview as completed?', async () => {
+        const r = await fetch(`/api/v1/interviews/${INTERVIEW_ID}/complete`, {method:'POST', credentials:'same-origin'});
+        const d = await r.json();
+        if (r.ok) { showToast('Interview marked as completed', 'success'); location.reload(); }
+        else showToast(d.detail || 'Failed', 'error');
+    });
 }
 
-async function cancelInterview() {
-    const reason = prompt('Reason for cancellation (required):');
-    if (!reason) return;
-    const r = await fetch(`/api/v1/interviews/${INTERVIEW_ID}/cancel`, {
-        method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({reason})
+async function submitCancelInterview(e) {
+    e.preventDefault();
+    const form = e.target;
+    const reason = (new FormData(form).get('reason') || '').toString().trim();
+    if (reason.length < 5) {
+        document.getElementById('action-result').innerHTML = '<span style="color:var(--color-danger);">Please enter at least 5 characters for the cancellation reason.</span>';
+        return;
+    }
+    const r = await fetch(`/api/v1/interviews/${INTERVIEW_ID}/cancel?reason=${encodeURIComponent(reason)}`, {
+        method: 'POST', credentials: 'same-origin'
     });
     const d = await r.json();
     if (r.ok) { showToast('Interview cancelled', 'info'); location.reload(); }
-    else showToast(d.detail || 'Failed', 'error');
+    else {
+        const msg = typeof d.detail === 'string' ? d.detail : 'Failed to cancel interview';
+        document.getElementById('action-result').innerHTML = `<span style="color:var(--color-danger);">${msg}</span>`;
+        showToast(msg, 'error');
+    }
 }
 
 async function submitReschedule(e) {
     e.preventDefault();
     const form = e.target;
     const data = Object.fromEntries(new FormData(form).entries());
-    const r = await fetch(`/api/v1/interviews/${INTERVIEW_ID}/reschedule?scheduled_at=${encodeURIComponent(data.scheduled_at)}&reason=${encodeURIComponent(data.reason)}`, {method:'POST'});
+    const r = await fetch(`/api/v1/interviews/${INTERVIEW_ID}/reschedule?scheduled_at=${encodeURIComponent(data.scheduled_at)}&reason=${encodeURIComponent(data.reason)}`, {
+        method: 'POST', credentials: 'same-origin'
+    });
     const d = await r.json();
     if (r.ok) { showToast('Interview rescheduled', 'success'); location.reload(); }
     else document.getElementById('action-result').innerHTML = `<span style="color:var(--color-danger);">${d.detail || 'Failed'}</span>`;

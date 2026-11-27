@@ -33,29 +33,6 @@ type ChatProfile = {
   email?: string;
 };
 
-function formatDate(value: string) {
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(value));
-}
-
-function statusStyle(status: string) {
-  const styles: Record<string, string> = {
-    submitted: "bg-blue-100 text-blue-700",
-    applied: "bg-blue-100 text-blue-700",
-    under_review: "bg-yellow-100 text-yellow-800",
-    shortlisted: "bg-green-100 text-green-700",
-    interview_scheduled: "bg-purple-100 text-purple-700",
-    selected: "bg-emerald-100 text-emerald-700",
-    rejected: "bg-red-100 text-red-700",
-    withdrawn: "bg-gray-100 text-gray-700",
-  };
-
-  return styles[status] || "bg-slate-100 text-slate-700";
-}
-
 export default async function ApplicationsPage() {
   const [applicationsResponse, profileResponse] = await Promise.all([
     hrosFetch("/applications?page=1&per_page=100"),

@@ -1,4 +1,4 @@
-﻿import Link from "next/link";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
   BriefcaseBusiness,
@@ -61,7 +61,7 @@ export default async function RecruiterDashboard() {
   }
 
   if (profileResponse.status === 401) {
-    redirect("/auth/login");
+    redirect("/auth/login?role=admin");
   }
 
   const profileResult = await profileResponse.json().catch(() => ({}));

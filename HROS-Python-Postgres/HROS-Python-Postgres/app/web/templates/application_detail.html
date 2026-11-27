@@ -137,29 +137,45 @@
       {# Education #}
       {% if profile.education %}
       <div style="margin-bottom:16px;">
-        <h4 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-bottom:8px;">Education</h4>
-        {% for edu in profile.education if edu is mapping %}
-        <div style="padding:8px 12px;background:#f7fafc;border-radius:6px;margin-bottom:6px;font-size:13px;">
-          <strong>{{ edu.degree or edu.title or '' }}</strong>
-          {% if edu.field %} in {{ edu.field }}{% endif %}
-          {% if edu.institution %}<br><span class="muted">{{ edu.institution }}</span>{% endif %}
-          {% if edu.year or edu.graduation_year %}<span class="muted"> · {{ edu.year or edu.graduation_year }}</span>{% endif %}
-        </div>
-        {% endfor %}
+        <h4 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--color-muted);margin-bottom:8px;">Education</h4>
+        {% if profile.education is sequence and profile.education is not string and profile.education is not mapping %}
+          {% for edu in profile.education %}
+            {% if edu is mapping %}
+            <div class="sub-card">
+              <strong>{{ edu.degree or edu.title or '' }}</strong>
+              {% if edu.field %} in {{ edu.field }}{% endif %}
+              {% if edu.institution %}<br><span class="muted">{{ edu.institution }}</span>{% endif %}
+              {% if edu.year or edu.graduation_year %}<span class="muted"> · {{ edu.year or edu.graduation_year }}</span>{% endif %}
+            </div>
+            {% else %}
+            <div class="sub-card">{{ edu }}</div>
+            {% endif %}
+          {% endfor %}
+        {% else %}
+          <div class="sub-card">{{ profile.education }}</div>
+        {% endif %}
       </div>
       {% endif %}
 
       {# Experience #}
       {% if profile.experience %}
       <div style="margin-bottom:16px;">
-        <h4 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#718096;margin-bottom:8px;">Experience</h4>
-        {% for exp in profile.experience if exp is mapping %}
-        <div style="padding:8px 12px;background:#f7fafc;border-radius:6px;margin-bottom:6px;font-size:13px;">
-          <strong>{{ exp.title or exp.role or '' }}</strong>
-          {% if exp.company or exp.organization %} at {{ exp.company or exp.organization }}{% endif %}
-          {% if exp.duration %}<span class="muted"> · {{ exp.duration }}</span>{% endif %}
-        </div>
-        {% endfor %}
+        <h4 style="font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--color-muted);margin-bottom:8px;">Experience</h4>
+        {% if profile.experience is sequence and profile.experience is not string and profile.experience is not mapping %}
+          {% for exp in profile.experience %}
+            {% if exp is mapping %}
+            <div class="sub-card">
+              <strong>{{ exp.title or exp.role or '' }}</strong>
+              {% if exp.company or exp.organization %} at {{ exp.company or exp.organization }}{% endif %}
+              {% if exp.duration %}<span class="muted"> · {{ exp.duration }}</span>{% endif %}
+            </div>
+            {% else %}
+            <div class="sub-card">{{ exp }}</div>
+            {% endif %}
+          {% endfor %}
+        {% else %}
+          <div class="sub-card">{{ profile.experience }}</div>
+        {% endif %}
       </div>
       {% endif %}
 
@@ -211,33 +227,60 @@
           {% endfor %}
         </div>
       {% endif %}
-      {% if match.get('component_scores') and match.component_scores is mapping %}
-        <div class="skills-section">
-          <h4>✓ Component Scores</h4>
-          <div class="skill-tags">
-            {% for key, val in match.component_scores.items() %}
-            <span class="skill-tag match">
-              {% if val is mapping %}
-                {{ key | replace('_',' ') | title }}: Configured
-              {% elif val is number %}
-                {{ key | replace('_',' ') | title }}: {{ val | round(1) }}%
-              {% else %}
-                {{ key | replace('_',' ') | title }}: {{ val }}
+      {% if match.gaps or match.warnings %}
+        <details class="collapsible mt-3">
+          <summary>View detailed match breakdown</summary>
+          <div style="margin-top:12px;display:grid;gap:12px;">
+            {% if match.gaps is mapping %}
+              {% if match.gaps.get('matched') %}
+              <div class="sub-card">
+                <strong style="color:var(--color-success);font-size:12px;">✓ Matched Requirements ({{ match.gaps.matched|length }})</strong>
+                <ul style="margin:6px 0 0;padding-left:18px;font-size:13px;">
+                  {% for item in match.gaps.matched %}
+                  <li>{% if item is mapping %}{{ item.requirement or item.name or item.value or 'Requirement met' }}{% if item.reason %} — <span class="muted">{{ item.reason }}</span>{% endif %}{% else %}{{ item }}{% endif %}</li>
+                  {% endfor %}
+                </ul>
+              </div>
               {% endif %}
-            </span>
-            {% endfor %}
+              {% if match.gaps.get('missing_mandatory') %}
+              <div class="sub-card">
+                <strong style="color:var(--color-danger);font-size:12px;">✕ Missing Mandatory Requirements ({{ match.gaps.missing_mandatory|length }})</strong>
+                <ul style="margin:6px 0 0;padding-left:18px;font-size:13px;">
+                  {% for item in match.gaps.missing_mandatory %}
+                  <li>{% if item is mapping %}{{ item.requirement or item.name or item.value or 'Missing item' }}{% if item.reason %} — <span class="muted">{{ item.reason }}</span>{% endif %}{% else %}{{ item }}{% endif %}</li>
+                  {% endfor %}
+                </ul>
+              </div>
+              {% endif %}
+              {% if match.gaps.get('partial_or_unknown') %}
+              <div class="sub-card">
+                <strong style="color:var(--color-warning);font-size:12px;">◐ Needs Verification / Partial ({{ match.gaps.partial_or_unknown|length }})</strong>
+                <ul style="margin:6px 0 0;padding-left:18px;font-size:13px;">
+                  {% for item in match.gaps.partial_or_unknown %}
+                  <li>{% if item is mapping %}{{ item.requirement or item.name or item.value or 'Verify manually' }}{% if item.reason %} — <span class="muted">{{ item.reason }}</span>{% endif %}{% else %}{{ item }}{% endif %}</li>
+                  {% endfor %}
+                </ul>
+              </div>
+              {% endif %}
+              {% if not match.gaps.get('matched') and not match.gaps.get('missing_mandatory') and not match.gaps.get('partial_or_unknown') %}
+              <div class="sub-card">
+                {% for k, v in match.gaps.items() %}
+                  <div><strong>{{ k|replace('_',' ')|title }}:</strong> {{ v }}</div>
+                {% endfor %}
+              </div>
+              {% endif %}
+            {% elif match.gaps %}
+              <div class="sub-card">{{ match.gaps }}</div>
+            {% endif %}
+            {% if match.warnings %}
+            <div class="alert alert-warning" style="font-size:12px;">
+              <strong>Notes &amp; Warnings</strong>
+              <ul style="margin:6px 0 0;padding-left:18px;">
+                {% for w in match.warnings %}<li>{{ w }}</li>{% endfor %}
+              </ul>
+            </div>
+            {% endif %}
           </div>
-        </div>
-      {% endif %}
-      {% if match.gaps %}
-        <details class="collapsible mt-3">
-          <summary>View raw match details</summary>
-          <pre class="code-block mt-2">{{ match.gaps | tojson(indent=2) if (match.gaps is mapping or (match.gaps is iterable and match.gaps is not string)) else match.gaps }}</pre>
-        </details>
-      {% elif match %}
-        <details class="collapsible mt-3">
-          <summary>View raw match details</summary>
-          <pre class="code-block mt-2">{{ match | tojson(indent=2) if match is mapping else match }}</pre>
         </details>
       {% endif %}
     </section>
@@ -257,9 +300,62 @@
         </div>
       {% endif %}
       {% if screening.evaluation %}
-        <details class="collapsible">
+        <details class="collapsible mt-2">
           <summary>Full evaluation</summary>
-          <pre class="code-block">{{ screening.evaluation | tojson(indent=2) }}</pre>
+          <div style="margin-top:12px;display:grid;gap:10px;">
+            {% if screening.evaluation is mapping %}
+              {% set ev = screening.evaluation %}
+              {% if ev.get('score') is not none or ev.get('status') %}
+              <div class="sub-card" style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;">
+                {% if ev.get('score') is not none %}<div><span class="muted small">Score:</span> <strong>{{ ev.score | round(1) }}%</strong></div>{% endif %}
+                {% if ev.get('max_score') is not none %}<div><span class="muted small">Points:</span> <strong>{{ ev.get('earned_score', 0) }} / {{ ev.max_score }}</strong></div>{% endif %}
+                {% if ev.get('status') %}<div><span class="muted small">Outcome:</span> <strong>{{ ev.status | replace('_',' ') | title }}</strong></div>{% endif %}
+              </div>
+              {% endif %}
+              {% if ev.get('strengths') %}
+              <div class="sub-card">
+                <strong style="color:var(--color-success);font-size:12px;">Strengths</strong>
+                <ul style="margin:6px 0 0;padding-left:18px;font-size:13px;">{% for s in ev.strengths %}<li>{{ s }}</li>{% endfor %}</ul>
+              </div>
+              {% endif %}
+              {% if ev.get('concerns') %}
+              <div class="sub-card">
+                <strong style="color:var(--color-warning);font-size:12px;">Areas to Probe / Concerns</strong>
+                <ul style="margin:6px 0 0;padding-left:18px;font-size:13px;">{% for c in ev.concerns %}<li>{{ c }}</li>{% endfor %}</ul>
+              </div>
+              {% endif %}
+              {% if ev.get('questions_to_probe') %}
+              <div class="sub-card">
+                <strong style="font-size:12px;">Suggested Follow-Up Questions</strong>
+                <ul style="margin:6px 0 0;padding-left:18px;font-size:13px;">{% for q in ev.questions_to_probe %}<li>{{ q }}</li>{% endfor %}</ul>
+              </div>
+              {% endif %}
+              {% if ev.get('breakdown') and ev.breakdown is sequence and ev.breakdown is not string %}
+              <div class="sub-card">
+                <strong style="font-size:12px;">Question Breakdown</strong>
+                <ul style="margin:6px 0 0;padding-left:18px;font-size:13px;">
+                  {% for item in ev.breakdown %}
+                    <li style="margin-bottom:4px;">
+                      {% if item is mapping %}
+                        <strong>{{ item.question or item.question_id or 'Question' }}</strong>
+                        {% if item.score is not none %} — {{ item.score }}/{{ item.max_score or 5 }}{% endif %}
+                        {% if item.note or item.reason %}<br><span class="muted small">{{ item.note or item.reason }}</span>{% endif %}
+                      {% else %}{{ item }}{% endif %}
+                    </li>
+                  {% endfor %}
+                </ul>
+              </div>
+              {% endif %}
+              {% if ev.get('missing_required') %}
+              <div class="sub-card">
+                <strong style="color:var(--color-danger);font-size:12px;">Missing Required Answers</strong>
+                <ul style="margin:6px 0 0;padding-left:18px;font-size:13px;">{% for m in ev.missing_required %}<li>{{ m }}</li>{% endfor %}</ul>
+              </div>
+              {% endif %}
+            {% else %}
+              <div class="sub-card">{{ screening.evaluation }}</div>
+            {% endif %}
+          </div>
         </details>
       {% endif %}
     </section>
@@ -282,6 +378,20 @@
               {% if iv.scheduled_at %}{{ iv.scheduled_at.strftime('%d %b %Y, %H:%M') }}{% endif %}
               {% if iv.duration_minutes %} · {{ iv.duration_minutes }} min{% endif %}
             </div>
+            {% if iv.feedback %}
+            <div class="feedback-card">
+              <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:4px;">
+                <strong>{{ '★' * (iv.feedback.overall_rating or 0) }}{{ '☆' * (5 - (iv.feedback.overall_rating or 0)) }} ({{ iv.feedback.overall_rating }}/5)</strong>
+                <span class="badge badge-submitted">{{ iv.feedback.recommendation | replace('_',' ') | title }}</span>
+              </div>
+              <div class="muted" style="font-size:11px;">
+                Tech: {{ iv.feedback.technical_score }}/10 · Comm: {{ iv.feedback.communication_score }}/10 · Culture: {{ iv.feedback.culture_fit_score }}/10
+              </div>
+              {% if iv.feedback.strengths %}<div style="margin-top:4px;"><strong>Strengths:</strong> {{ iv.feedback.strengths }}</div>{% endif %}
+              {% if iv.feedback.concerns %}<div style="margin-top:2px;"><strong>Concerns:</strong> {{ iv.feedback.concerns }}</div>{% endif %}
+              {% if iv.feedback.detailed_notes %}<div style="margin-top:2px;"><strong>Notes:</strong> {{ iv.feedback.detailed_notes }}</div>{% endif %}
+            </div>
+            {% endif %}
             {% if iv.meeting_link %}
               <a href="{{ iv.meeting_link }}" class="link-small" target="_blank" rel="noopener">Join meeting ↗</a>
             {% endif %}
@@ -407,35 +517,35 @@ async function parseResume(resumeId) {
 async function generateScreeningSummary(appId) {
   const out = document.getElementById('ai-output');
   out.classList.remove('hidden');
-  out.textContent = '⏳ Generating summary…';
+  out.innerHTML = '<span class="muted">⏳ Generating screening summary…</span>';
   try {
     const r = await fetch(`/api/v1/ai/screening-summary`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
+      credentials: 'same-origin',
       body: JSON.stringify({application_id: appId}),
     });
     const data = await r.json();
-    out.textContent = data.summary || JSON.stringify(data, null, 2);
-  } catch(e) { out.textContent = 'Error: ' + e.message; }
+    if (!r.ok) throw new Error(data.detail || 'Failed to generate summary');
+    out.innerHTML = window.formatHrosAiResult ? window.formatHrosAiResult(data) : (data.summary || 'Summary ready.');
+  } catch(e) { out.innerHTML = `<span class="text-danger">Error: ${e.message}</span>`; }
 }
 
 async function generateQuestions(appId) {
   const out = document.getElementById('ai-output');
   out.classList.remove('hidden');
-  out.textContent = '⏳ Generating questions…';
+  out.innerHTML = '<span class="muted">⏳ Generating questions…</span>';
   try {
     const r = await fetch(`/api/v1/ai/generate-questions`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
+      credentials: 'same-origin',
       body: JSON.stringify({application_id: appId}),
     });
     const data = await r.json();
-    if (data.questions) {
-      out.innerHTML = '<ul>' + data.questions.map(q => `<li>${q}</li>`).join('') + '</ul>';
-    } else {
-      out.textContent = JSON.stringify(data, null, 2);
-    }
-  } catch(e) { out.textContent = 'Error: ' + e.message; }
+    if (!r.ok) throw new Error(data.detail || 'Failed to generate questions');
+    out.innerHTML = window.formatHrosAiResult ? window.formatHrosAiResult(data) : 'Questions ready.';
+  } catch(e) { out.innerHTML = `<span class="text-danger">Error: ${e.message}</span>`; }
 }
 async function verifySkill(skillId, status) {
   try {

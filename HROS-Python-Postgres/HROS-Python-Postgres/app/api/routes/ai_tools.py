@@ -155,82 +155,96 @@ def generate_screening_questions(
 
     provider = get_ai_provider()
 
-    questions = build_screening_questions(
-        job_title=str(vac["title"]),
-        job_description="",
-        requirements=requirements,
-        provider=provider,
-        db=db,
-        vacancy_id=str(vacancy_id),
-        hospital_id=str(principal.hospital_id),
-    )
+    questions = []
+    if provider.provider_name != "deterministic":
+        questions = build_screening_questions(
+            job_title=str(vac["title"]),
+            job_description=str(vac.get("description") or ""),
+            requirements=requirements,
+            provider=provider,
+            db=db,
+            vacancy_id=str(vacancy_id),
+            hospital_id=str(principal.hospital_id),
+        )
 
     source = provider.provider_name
 
     # Safe fallback when AI is unavailable or its output fails validation.
     if not questions:
+        req_labels = []
+        for item in requirements[:3]:
+            if isinstance(item, dict):
+                val = str(item.get("value") or item.get("name") or "").strip()
+                if val:
+                    req_labels.append(val)
+            elif str(item).strip():
+                req_labels.append(str(item).strip())
+        primary_req = req_labels[0] if req_labels else "the core clinical and operational requirements of this role"
+        secondary_req = req_labels[1] if len(req_labels) > 1 else "patient safety, quality standards, and hospital protocols"
+        role_title = str(vac["title"])
+
         questions = [
             {
                 "id": "q1",
-                "text": f"Why are you interested in this {vac['title']} role?",
+                "text": f"What draws you to this {role_title} position, and how does your background prepare you for our hospital team?",
                 "answer_type": "long_text",
                 "required": True,
                 "options": [],
-                "rubric": {},
+                "rubric": {"guidance": "Look for clear motivation, alignment with hospital care standards, and relevant background."},
                 "max_score": 5,
             },
             {
                 "id": "q2",
-                "text": "How many years of relevant work experience do you have?",
+                "text": f"How many years of hands-on experience do you have directly relevant to {role_title} responsibilities?",
                 "answer_type": "numeric",
                 "required": True,
                 "options": [],
-                "rubric": {},
+                "rubric": {"guidance": "Verify years reported match vacancy experience criteria and resume timeline."},
                 "max_score": 5,
             },
             {
                 "id": "q3",
-                "text": "Describe the qualifications relevant to this position that you hold.",
+                "text": f"Describe your practical experience and credentials related to {primary_req}.",
                 "answer_type": "long_text",
                 "required": True,
                 "options": [],
-                "rubric": {},
+                "rubric": {"guidance": f"Check for specific examples demonstrating competence in {primary_req}."},
                 "max_score": 5,
             },
             {
                 "id": "q4",
-                "text": "Describe a challenging work situation and how you handled it.",
+                "text": f"Share an example of how you upheld {secondary_req} during a high-pressure or complex situation.",
                 "answer_type": "long_text",
                 "required": True,
                 "options": [],
-                "rubric": {},
+                "rubric": {"guidance": "Assess structured problem-solving, communication, and adherence to safety/quality procedures."},
                 "max_score": 5,
             },
             {
                 "id": "q5",
-                "text": "Which employment type are you applying for?",
+                "text": "Which employment arrangement are you applying for?",
                 "answer_type": "multiple_choice",
                 "required": True,
-                "options": ["Full-time", "Part-time", "Contract"],
-                "rubric": {},
+                "options": ["Full-time", "Part-time", "Contract / Locum"],
+                "rubric": {"guidance": "Confirm availability matches the vacancy's employment type."},
                 "max_score": 5,
             },
             {
                 "id": "q6",
-                "text": "Are you available to work according to the schedule required for this role?",
+                "text": "Are you available to work the required shift pattern (including rotations, weekends, or on-call duties if applicable)?",
                 "answer_type": "yes_no",
                 "required": True,
                 "options": [],
-                "rubric": {},
+                "rubric": {"guidance": "Confirm schedule compatibility with department staffing needs."},
                 "max_score": 5,
             },
             {
                 "id": "q7",
-                "text": "Describe the job-related skills you would bring to this position.",
+                "text": "Which key technical, clinical, or operational skills would you bring to this team on day one?",
                 "answer_type": "long_text",
                 "required": True,
                 "options": [],
-                "rubric": {},
+                "rubric": {"guidance": "Look for job-relevant skills that can be verified during credential checks and interview."},
                 "max_score": 5,
             },
         ]

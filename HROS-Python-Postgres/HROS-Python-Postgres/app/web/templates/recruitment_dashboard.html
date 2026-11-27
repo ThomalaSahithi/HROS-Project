@@ -72,7 +72,7 @@
     </article>
 </div>
 
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:20px;">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px;margin-top:20px;">
     <!-- Recruitment pipeline funnel -->
     <div class="panel" style="padding:24px;">
         <div class="panel-header">
@@ -155,22 +155,28 @@
 window._dashStats = {{ stats | tojson }};
 
 // Load activity feed
-fetch('/api/v1/hr/activity-feed')
+fetch('/api/v1/hr/activity-feed', { credentials: 'same-origin' })
     .then(r => r.json())
     .then(data => {
         const feed = document.getElementById('activity-feed');
-        const items = data.activities || [];
+        const items = data.activities || data.data || [];
         if (!items.length) { feed.innerHTML = '<p class="muted">No recent activity.</p>'; return; }
-        feed.innerHTML = items.map(a => `
-            <div class="timeline-item">
+        const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+        feed.innerHTML = items.map(a => {
+            const actionLabel = esc((a.action || 'Action').replace(/_/g,' ').replace(/\b\w/g, c => c.toUpperCase()));
+            const entityLabel = esc((a.entity_type || '').replace(/_/g,' '));
+            const reasonHtml = a.reason ? `<p style="margin:4px 0 0;font-size:12px;">${esc(a.reason)}</p>` : '';
+            const when = a.created_at ? new Date(a.created_at).toLocaleString() : '';
+            return `<div class="timeline-item">
                 <span class="timeline-dot"></span>
                 <div class="timeline-content">
-                    <strong>${a.action?.replace(/_/g,' ') || 'Action'}</strong>
-                    <span class="text-muted" style="font-size:11px;margin-left:8px;">${a.entity_type || ''}</span>
-                    ${a.reason ? `<p style="margin:4px 0 0;font-size:12px;">${a.reason}</p>` : ''}
-                    <time style="font-size:11px;color:#718096;">${new Date(a.created_at).toLocaleString()}</time>
+                    <strong>${actionLabel}</strong>
+                    ${entityLabel ? `<span class="muted" style="font-size:11px;margin-left:8px;">${entityLabel}</span>` : ''}
+                    ${reasonHtml}
+                    <time class="muted" style="display:block;font-size:11px;margin-top:2px;">${esc(when)}</time>
                 </div>
-            </div>`).join('');
+            </div>`;
+        }).join('');
     }).catch(() => { document.getElementById('activity-feed').innerHTML = '<p class="muted">Activity feed unavailable.</p>'; });
 </script>
 {% endblock %}

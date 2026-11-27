@@ -148,6 +148,13 @@ export async function PATCH(
       update.reason = reason || null;
     }
 
+    if (body.timezone !== undefined) {
+      if (typeof body.timezone !== "string" || !body.timezone.trim() || body.timezone.trim().length > 64) {
+        return jsonError("Invalid timezone.", 400);
+      }
+      update.timezone = body.timezone.trim();
+    }
+
     if (Object.keys(update).length === 0) {
       return jsonError("No interview changes were provided.", 400);
     }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import DashboardLayout from "@/components/dashboard-layout";
+import VacancyApplicantsBoard from "@/components/vacancy-applicants-board";
 import { hrosFetch } from "@/lib/hros-api";
 
 type ProfileDetails = {
@@ -34,6 +35,11 @@ type ApiApplication = {
   job_title: string;
   department: string | null;
   match_score: number | null;
+  match_stale?: boolean;
+  missing_mandatory_count?: number;
+  resume_status?: string;
+  interview_status?: string;
+  has_human_decision?: boolean;
   screening_id?: string | null;
   screening_status?: string | null;
   screening_submitted_at?: string | null;
@@ -50,9 +56,14 @@ type RankingRecord = {
   position?: number;
   ranking_score?: number | null;
   match_score?: number | null;
+  match_stale?: boolean;
+  requirement_version?: string | null;
   screening_status?: string | null;
+  screening_score?: number | null;
   screening_evaluation?: unknown;
+  interview_status?: string | null;
   provisional?: boolean;
+  provisional_reason?: string | null;
   human_review_required?: boolean;
   human_decision_required?: boolean;
   warnings?: unknown[];
@@ -69,6 +80,10 @@ type RankingRecord = {
 
 type RankingsResponse = {
   vacancy_id?: string;
+  approved_requirement_version?: {
+    version_number?: number;
+    approved_by?: string | null;
+  } | null;
   rankings?: RankingRecord[];
   notice?: string;
 };
@@ -85,24 +100,6 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 function formatStatus(value?: string | null) {
   if (!value) return "Not started";
   return value.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-function statusClass(value?: string | null) {
-  const status = (value || "").toLowerCase();
-
-  if (["selected", "shortlisted", "published", "completed"].includes(status)) {
-    return "bg-emerald-50 text-emerald-700";
-  }
-
-  if (["rejected", "not_advanced", "closed"].includes(status)) {
-    return "bg-rose-50 text-rose-700";
-  }
-
-  if (["needs_hr_review", "under_review", "submitted", "applied"].includes(status)) {
-    return "bg-amber-50 text-amber-700";
-  }
-
-  return "bg-slate-100 text-slate-600";
 }
 
 function formatDate(value?: string | null) {
@@ -256,9 +253,16 @@ export default async function VacancyApplicantsPage({
           </Link>
 
           <div className="mt-5 rounded-2xl bg-gradient-to-r from-blue-700 via-indigo-700 to-violet-700 p-6 text-white shadow-lg">
-            <p className="text-sm font-medium text-blue-100">
-              Vacancy Applicants & Rankings
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-medium text-blue-100">
+                Vacancy Applicants &amp; Rankings
+              </p>
+              {rankingsResult.approved_requirement_version?.version_number != null && (
+                <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white">
+                  Active Criteria Version v{rankingsResult.approved_requirement_version.version_number}
+                </span>
+              )}
+            </div>
             <h1 className="mt-2 text-2xl font-bold md:text-3xl">
               {vacancyTitle}
             </h1>
@@ -267,7 +271,7 @@ export default async function VacancyApplicantsPage({
             )}
             <p className="mt-4 text-sm text-blue-100">
               Review applications, supporting evidence, missing requirements,
-              and screening information. Scores are advisory and are not hiring decisions.
+              and screening information. Scores are advisory and incomplete screenings are marked Pending (never penalized as zero).
             </p>
           </div>
         </section>
@@ -324,186 +328,11 @@ export default async function VacancyApplicantsPage({
               </div>
             )}
 
-            <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <div className="border-b border-slate-200 p-5">
-                <h2 className="text-lg font-bold text-slate-900">
-                  Applicants for this vacancy
-                </h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Scores are linked to individual applications. Expand a candidate's
-                  evidence details for the reasons behind the assessment.
-                </p>
-              </div>
-
-              {applications.length === 0 ? (
-                <div className="p-10 text-center">
-                  <h3 className="font-semibold text-slate-800">
-                    No applications received yet
-                  </h3>
-                  <p className="mt-2 text-sm text-slate-500">
-                    Applications for this vacancy will appear here when candidates apply.
-                  </p>
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[1050px] text-left text-sm">
-                    <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                      <tr>
-                        <th className="px-5 py-4">Candidate</th>
-                        <th className="px-5 py-4">Match Score</th>
-                        <th className="px-5 py-4">Application Status</th>
-                        <th className="px-5 py-4">Screening</th>
-                        <th className="px-5 py-4">Ranking</th>
-                        <th className="px-5 py-4">HR Review</th>
-                        <th className="px-5 py-4">Applied</th>
-                        <th className="px-5 py-4">Review</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {applications.map((application) => {
-                        const ranking = rankingsByApplication.get(application.id);
-                        const score = scoreFor(ranking) ?? application.match_score ?? null;
-                        const provisional =
-                          ranking?.provisional === true ||
-                          ranking?.human_review_required === true ||
-                          ranking?.human_decision_required === true;
-
-                        const screeningStatus =
-                          application.screening_status ||
-                          ranking?.screening_status ||
-                          "not_started";
-
-                        const requiresReview =
-                          provisional ||
-                          ranking?.human_review_required === true ||
-                          ranking?.human_decision_required === true ||
-                          screeningStatus === "needs_hr_review";
-
-                        const normalizedScore =
-                          score === null ? null : Math.round(score * 100) / 100;
-                        const isTie =
-                          normalizedScore !== null &&
-                          (scoreCounts.get(normalizedScore) ?? 0) > 1;
-
-                        const components = asRecord(ranking?.component_scores);
-                        const explanation = asRecord(ranking?.explanation);
-                        const gaps = asRecord(ranking?.gaps);
-                        const sourceResume = asRecord(components?.source_resume);
-                        const matched = Array.isArray(components?.matched_requirements)
-                          ? components.matched_requirements
-                          : Array.isArray(gaps?.matched)
-                            ? gaps.matched
-                            : [];
-                        const missing = Array.isArray(gaps?.missing_mandatory)
-                          ? gaps.missing_mandatory
-                          : [];
-                        const partial = Array.isArray(gaps?.partial_or_unknown)
-                          ? gaps.partial_or_unknown
-                          : [];
-                        const warnings = Array.isArray(ranking?.warnings)
-                          ? ranking.warnings
-                          : [];
-                        const reviewFlags = Array.isArray(components?.hr_review_flags)
-                          ? components.hr_review_flags
-                          : [];
-
-                        const screeningEvaluation = asRecord(ranking?.screening_evaluation);
-                        const aiSummary = asRecord(screeningEvaluation?.ai_summary);
-
-                        return (
-                          <tr key={application.id} className="align-top hover:bg-slate-50">
-                            <td className="px-5 py-4">
-                              <p className="font-semibold text-slate-900">
-                                {application.candidate_name || ranking?.candidate_name || "Candidate"}
-                              </p>
-                              <p className="mt-1 text-xs text-slate-500">
-                                {application.candidate_email || "No email available"}
-                              </p>
-                            </td>
-
-                            <td className="px-5 py-4">
-                              {score !== null ? (
-                                <>
-                                  <p className="font-bold text-slate-900">
-                                    {score.toFixed(1)}%
-                                  </p>
-                                  <span className="text-xs text-slate-500">
-                                    {provisional ? "Provisional match score" : "Available score"}
-                                  </span>
-                                </>
-                              ) : (
-                                <span className="text-slate-500">Not calculated yet</span>
-                              )}
-                            </td>
-
-                            <td className="px-5 py-4">
-                              <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${statusClass(application.status)}`}>
-                                {formatStatus(application.status)}
-                              </span>
-                            </td>
-
-                            <td className="px-5 py-4">
-                              <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${statusClass(screeningStatus)}`}>
-                                {formatStatus(screeningStatus)}
-                              </span>
-                            </td>
-
-                            <td className="px-5 py-4">
-                              {ranking?.position != null ? (
-                                <div>
-                                  <span className="font-semibold text-slate-800">
-                                    #{ranking.position}
-                                  </span>
-                                  {isTie && (
-                                    <p className="mt-1 text-xs font-medium text-amber-700">
-                                      Tied score
-                                    </p>
-                                  )}
-                                </div>
-                              ) : (
-                                <span className="text-slate-400">Not ranked</span>
-                              )}
-                            </td>
-
-                            <td className="px-5 py-4">
-                              {requiresReview ? (
-                                <span className="inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
-                                  Required
-                                </span>
-                              ) : (
-                                <span className="text-xs text-slate-500">No flag</span>
-                              )}
-                            </td>
-
-                            <td className="px-5 py-4 text-slate-600">
-                              {formatDate(application.applied_at)}
-                            </td>
-
-                            <td className="px-5 py-4">
-                              <Link
-                                href={`/recruiter/applications/${application.id}`}
-                                className="font-semibold text-blue-600 hover:text-blue-800"
-                              >
-                                View Review
-                              </Link>
-                            </td>
-
-                            <td colSpan={8} className="hidden" />
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {total > applications.length && (
-                <p className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
-                  Showing {applications.length} of {total} applications. The list is
-                  currently limited to the first 100 records.
-                </p>
-              )}
-            </section>
+            <VacancyApplicantsBoard
+              vacancyId={jobId}
+              applications={applications}
+              initialRankings={rankingRecords}
+            />
 
             {rankingRecords.length > 0 && (
               <section className="space-y-4">

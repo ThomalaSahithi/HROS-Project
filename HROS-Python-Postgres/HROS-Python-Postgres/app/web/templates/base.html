@@ -70,7 +70,7 @@
 
 <!-- Modal overlay for confirmations -->
 <div id="hros-modal-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9000;align-items:center;justify-content:center;">
-    <div style="background:#fff;border-radius:14px;padding:32px;max-width:400px;width:90%;box-shadow:0 20px 60px rgba(0,0,0,.2);">
+    <div class="hros-modal-card">
         <p id="hros-modal-message" style="margin:0 0 20px;font-size:15px;"></p>
         <div style="display:flex;gap:12px;justify-content:flex-end;">
             <button id="hros-modal-cancel" class="button button-ghost">Cancel</button>
@@ -115,18 +115,20 @@
     </div>
 </div>
 
-<!-- Theme toggle: separate from chatbot, lives in sidebar footer -->
+<script src="/static/hros.js" defer></script>
+{% endif %}
+
 <script>
 (function(){
-    // Theme: apply saved preference immediately (before DOMContentLoaded)
     try {
-        if(localStorage.getItem('hros-theme')==='dark') document.body.classList.add('hros-dark');
+        var t = localStorage.getItem('hros-theme') || localStorage.getItem('theme');
+        if (t === 'dark') {
+            document.documentElement.classList.add('hros-dark');
+            document.body.classList.add('hros-dark');
+        }
     } catch(_){}
 })();
 </script>
-
-<script src="/static/hros.js" defer></script>
-{% endif %}
 
 {% block extra_scripts %}{% endblock %}
 </body>

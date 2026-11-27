@@ -1,11 +1,15 @@
-﻿import Link from "next/link";
+import Link from "next/link";
 import { Button } from "./ui/button";
 import { LogoutButton } from "./logout-button";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { hrosFetch } from "@/lib/hros-api";
 
 export async function AuthButton() {
   const cookieStore = await cookies();
-  const token = cookieStore.get("hros_access_token")?.value;
+  const headerStore = await headers();
+  const token =
+    cookieStore.get("hros_access_token")?.value?.trim() ||
+    headerStore.get("x-hros-token")?.trim();
 
   if (!token) {
     return (
@@ -20,15 +24,9 @@ export async function AuthButton() {
     );
   }
 
-  const apiBase = process.env.HROS_API_URL || "http://localhost:8000";
-
   try {
-    const response = await fetch(`${apiBase}/api/v1/chat/me`, {
+    const response = await hrosFetch("/chat/me", {
       method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-      cache: "no-store",
     });
 
     if (!response.ok) {

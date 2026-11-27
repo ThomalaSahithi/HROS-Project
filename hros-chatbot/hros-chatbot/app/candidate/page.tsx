@@ -138,7 +138,7 @@ export default async function CandidateDashboard({
   }
 
   if (profileResponse.status === 401) {
-    redirect("/auth/login");
+    redirect("/auth/login?role=candidate");
   }
 
   const profileResult = await profileResponse.json().catch(() => ({}));
@@ -673,7 +673,7 @@ export default async function CandidateDashboard({
 
           {applicationRows.filter((application) => application.screening_id).length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-500">
-              You don't have any screening assessments assigned yet.
+              You don&apos;t have any screening assessments assigned yet.
             </div>
           ) : (
             <div className="space-y-4">

@@ -111,6 +111,11 @@ export async function POST(request: Request) {
       return jsonError("Candidate instructions cannot exceed 2,000 characters.", 400);
     }
 
+    const timezone =
+      typeof body.timezone === "string" && body.timezone.trim()
+        ? body.timezone.trim().slice(0, 64)
+        : "Asia/Kolkata";
+
     const response = await hrosFetch("/interviews", {
       method: "POST",
       body: JSON.stringify({
@@ -118,6 +123,7 @@ export async function POST(request: Request) {
         interview_round: interviewRound,
         scheduled_at: new Date(scheduledAt).toISOString(),
         duration_minutes: durationMinutes,
+        timezone,
         interview_mode: interviewMode,
         meeting_link: meetingLink || null,
         location: location || null,

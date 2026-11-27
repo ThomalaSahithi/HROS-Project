@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
     payload = {};
   } else if (action === "human_decision") {
     if (!validId(body.application_id) ||
-        !["advance", "hold", "not_advanced", "select"].includes(String(body.decision)) ||
+        !["advance", "hold", "request_info", "not_advanced", "select"].includes(String(body.decision)) ||
         typeof body.reason !== "string" ||
         body.reason.trim().length < 10 ||
         body.reason.trim().length > 2000) {
@@ -64,6 +64,28 @@ export async function POST(request: NextRequest) {
     }
     path = `/applications/${body.application_id}/human-decision`;
     payload = { decision: body.decision, reason: body.reason.trim() };
+  } else if (action === "override_screening") {
+    if (!validId(body.screening_id) ||
+        typeof body.reason !== "string" ||
+        body.reason.trim().length < 5 ||
+        body.reason.trim().length > 2000) {
+      return NextResponse.json({ error: "A valid screening ID and override reason (5–2000 chars) are required." }, { status: 400 });
+    }
+    const score =
+      body.overridden_score !== undefined && body.overridden_score !== null && body.overridden_score !== ""
+        ? Number(body.overridden_score)
+        : null;
+    if (score !== null && (!Number.isFinite(score) || score < 0 || score > 100)) {
+      return NextResponse.json({ error: "Overridden score must be between 0 and 100." }, { status: 400 });
+    }
+    path = `/screenings/${body.screening_id}/override`;
+    payload = {
+      overridden_score: score,
+      overridden_outcome: typeof body.overridden_outcome === "string" && body.overridden_outcome.trim()
+        ? body.overridden_outcome.trim()
+        : "hr_approved",
+      reason: body.reason.trim(),
+    };
   } else {
     return NextResponse.json({ error: "Unsupported screening action." }, { status: 400 });
   }

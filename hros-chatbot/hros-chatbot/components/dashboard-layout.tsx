@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { Suspense, useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -115,7 +115,7 @@ function DashboardLayoutContent({
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto px-4 pb-6">
-          {navItems.map((item, index) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const active = isCandidate
               ? item.href === `/candidate?view=${currentView}`

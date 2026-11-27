@@ -93,7 +93,16 @@ def recruitment_funnel(
         ORDER BY count DESC
     """), {"hid": principal.hospital_id}).mappings().all()
 
-    return {"funnel": [dict(r) for r in rows]}
+    funnel = [dict(r) for r in rows]
+    stages = [
+        {
+            "status": r["status"],
+            "label": str(r["status"]).replace("_", " ").title(),
+            "count": r["count"],
+        }
+        for r in funnel
+    ]
+    return {"funnel": funnel, "stages": stages}
 
 
 @router.get("/hr/job-stats")
@@ -114,7 +123,8 @@ def job_stats(
         ORDER BY total_applications DESC
     """), {"hid": principal.hospital_id}).mappings().all()
 
-    return {"data": [dict(r) for r in rows]}
+    items = [{**dict(r), "applications": r["total_applications"]} for r in rows]
+    return {"data": items, "jobs": items}
 
 
 @router.get("/hr/activity-feed")
@@ -132,4 +142,5 @@ def activity_feed(
         LIMIT :limit
     """), {"hid": principal.hospital_id, "limit": limit}).mappings().all()
 
-    return {"data": [dict(r) for r in rows]}
+    items = [dict(r) for r in rows]
+    return {"data": items, "activities": items}

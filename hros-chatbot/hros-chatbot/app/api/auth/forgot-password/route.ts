@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { handleMockForgotPassword } from "@/lib/hros-mock-backend";
 
 export async function POST(request: NextRequest) {
   try {
@@ -12,28 +13,38 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const backendResponse = await fetch(
-      `${process.env.HROS_API_URL || "http://localhost:8000"}/api/v1/auth/forgot-password`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ email }),
-        cache: "no-store",
+    const apiBase = process.env.HROS_API_URL?.trim() || "";
+    if (apiBase) {
+      try {
+        const backendResponse = await fetch(
+          `${apiBase}/api/v1/auth/forgot-password`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ email }),
+            cache: "no-store",
+          }
+        );
+
+        const result = await backendResponse.json();
+
+        if (!backendResponse.ok) {
+          return NextResponse.json(
+            { error: result.detail || "Unable to process your request." },
+            { status: backendResponse.status }
+          );
+        }
+
+        return NextResponse.json(result);
+      } catch {
+        // Fall through to mock forgot-password handler.
       }
-    );
-
-    const result = await backendResponse.json();
-
-    if (!backendResponse.ok) {
-      return NextResponse.json(
-        { error: result.detail || "Unable to process your request." },
-        { status: backendResponse.status }
-      );
     }
 
-    return NextResponse.json(result);
+    const mockResult = await handleMockForgotPassword(email);
+    return NextResponse.json(mockResult.data, { status: mockResult.status });
   } catch (error) {
     console.error("Forgot password API error:", error);
 

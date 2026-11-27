@@ -5,6 +5,12 @@ import { hrosFetch } from "@/lib/hros-api";
 import DashboardLayout from "@/components/dashboard-layout";
 import { InterviewScheduler } from "@/components/interview-scheduler";
 import HrScreeningManager from "@/components/hr-screening-manager";
+import HrAssessmentPanel, {
+  MatchActionBar,
+  ResumeMetaAndDownload,
+  type AuditLogEntry,
+  type FieldProvenanceItem,
+} from "@/components/hr-assessment-panel";
 
 type ApplicationDetail = {
   id: string;
@@ -22,30 +28,95 @@ type ApplicationDetail = {
     id: string;
     filename: string;
     status: string;
+    size_bytes?: number;
+    mime_type?: string;
+    sha256_hash?: string | null;
+    parser_version?: string;
+    extraction_method?: string;
+    duplicate_of?: string | null;
+    warnings?: string[];
     uploaded_at: string | null;
+  } | null;
+  field_provenance?: Record<string, FieldProvenanceItem>;
+  requirement_status?: {
+    approved_version: {
+      id: string;
+      version_number: number;
+      approved_by: string | null;
+      approved_at: string | null;
+    } | null;
+    match_stale: boolean;
+    matched_version_id: string | null;
   } | null;
   match_score: {
     total_score: number;
+    stale?: boolean;
+    requirement_version_id?: string | null;
+    algorithm_version?: string | null;
+    calculated_at?: string | null;
     component_scores: unknown;
     gaps: unknown;
     warnings: unknown;
+  } | null;
+  recommendation?: {
+    advisory_label: string;
+    summary: string;
+    suggested_next_action: string;
+    provisional: boolean;
+  } | null;
+  human_decision?: {
+    decision: string;
+    reason: string;
+    decided_at: string;
+    decided_by: string;
   } | null;
   screening: {
     id: string;
     status: string;
     submitted_at: string | null;
+    questions?: Array<{
+      id: string;
+      text: string;
+      answer_type: "short_text" | "long_text" | "multiple_choice" | "yes_no" | "numeric";
+      required: boolean;
+      max_score?: number;
+    }>;
+    answers?: Record<string, string>;
     evaluation: unknown;
+    hr_override?: {
+      overridden_score: number | null;
+      overridden_outcome: string;
+      reason: string;
+      overridden_by: string;
+      overridden_at: string;
+    } | null;
   } | null;
   interview: {
     id: string;
     interview_round: string | null;
     scheduled_at: string | null;
     duration_minutes: number | null;
+    timezone?: string;
     interview_mode: string | null;
     meeting_link: string | null;
     location: string | null;
     interview_status: string;
   } | null;
+  interview_reminders?: Array<{
+    id: string;
+    reminder_type: string;
+    scheduled_for: string;
+    status: string;
+  }>;
+  interview_history?: Array<{
+    id: string;
+    event_type: string;
+    actor_name: string;
+    details: string;
+    scheduled_at: string;
+    created_at: string;
+  }>;
+  audit_logs?: AuditLogEntry[];
 };
 
 function formatDate(value: string | null | undefined) {
@@ -99,23 +170,6 @@ function Detail({
       <p className="mt-1 break-words font-medium text-slate-900">
         {displayValue(value)}
       </p>
-    </div>
-  );
-}
-
-function JsonPanel({
-  title,
-  value,
-}: {
-  title: string;
-  value: unknown;
-}) {
-  return (
-    <div>
-      <h3 className="mb-2 font-semibold text-slate-800">{title}</h3>
-      <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-4 text-sm text-slate-700">
-        {displayValue(value)}
-      </pre>
     </div>
   );
 }
@@ -416,27 +470,29 @@ export default async function ApplicationReviewPage({
         </Link>
       </Section>
 
-      <Section title="Resume">
-        {application.resume ? (
-          <div className="grid gap-5 sm:grid-cols-3">
-            <Detail label="Filename" value={application.resume.filename} />
-            <Detail label="Parsing status" value={application.resume.status} />
-            <Detail
-              label="Uploaded on"
-              value={formatDate(application.resume.uploaded_at)}
-            />
-          </div>
-        ) : (
-          <p className="text-slate-600">No resume has been uploaded for this application.</p>
-        )}
+      <Section title="Resume & Parsing Provenance">
+        <ResumeMetaAndDownload resume={application.resume} />
       </Section>
 
       <Section title="Candidate Matching">
+        <MatchActionBar
+          applicationId={application.id}
+          requirementStatus={application.requirement_status ?? null}
+          matchMeta={
+            match
+              ? {
+                  algorithm_version: match.algorithm_version ?? null,
+                  calculated_at: match.calculated_at ?? null,
+                  stale: match.stale,
+                }
+              : null
+          }
+        />
         {match ? (
           <MatchingSummary match={match} vectorSimilarity={vectorSimilarity} />
         ) : (
           <p className="text-slate-600">
-            No matching result has been calculated for this application yet.
+            No matching result has been calculated for this application yet. Use Calculate Match above once vacancy criteria are approved.
           </p>
         )}
       </Section>
@@ -450,37 +506,96 @@ export default async function ApplicationReviewPage({
         />
       </Section>
 
-      <Section title="Interview">
+      <Section title="Interview, Reminders & History">
         <InterviewScheduler applicationId={application.id} />
         {application.interview ? (
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            <Detail label="Round" value={application.interview.interview_round} />
-            <Detail label="Status" value={application.interview.interview_status} />
-            <Detail
-              label="Scheduled for"
-              value={formatDate(application.interview.scheduled_at)}
-            />
-            <Detail label="Duration (minutes)" value={application.interview.duration_minutes} />
-            <Detail label="Mode" value={application.interview.interview_mode} />
-            <Detail label="Location" value={application.interview.location} />
-            {application.interview.meeting_link && (
-              <div className="sm:col-span-2 lg:col-span-3">
-                <p className="text-sm text-slate-500">Meeting link</p>
-                <a
-                  href={application.interview.meeting_link}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-1 break-all font-medium text-blue-700 hover:underline"
-                >
-                  Open meeting link
-                </a>
+          <div className="mt-5 space-y-4">
+            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              <Detail label="Round" value={application.interview.interview_round} />
+              <Detail label="Status" value={application.interview.interview_status} />
+              <Detail
+                label="Scheduled for"
+                value={`${formatDate(application.interview.scheduled_at)} (${application.interview.timezone ?? "Asia/Kolkata"})`}
+              />
+              <Detail label="Duration (minutes)" value={application.interview.duration_minutes} />
+              <Detail label="Mode" value={application.interview.interview_mode} />
+              <Detail label="Location" value={application.interview.location} />
+              {application.interview.meeting_link && (
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <p className="text-sm text-slate-500">Meeting link</p>
+                  <a
+                    href={application.interview.meeting_link}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-1 break-all font-medium text-blue-700 hover:underline"
+                  >
+                    Open meeting link
+                  </a>
+                </div>
+              )}
+            </div>
+
+            {Array.isArray(application.interview_reminders) && application.interview_reminders.length > 0 && (
+              <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 p-4">
+                <p className="text-xs font-bold uppercase tracking-wide text-indigo-800">
+                  Scheduled Reminders (24h &amp; 1h)
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {application.interview_reminders.map((rem) => (
+                    <span
+                      key={rem.id}
+                      className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-indigo-900 shadow-sm"
+                    >
+                      {rem.reminder_type === "24h_before" ? "24h Before" : "1h Before"} · {formatDate(rem.scheduled_for)} ({rem.status})
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {Array.isArray(application.interview_history) && application.interview_history.length > 0 && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <p className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                  Interview Reschedule &amp; Status History
+                </p>
+                <ul className="mt-2 space-y-2 text-xs text-slate-700">
+                  {application.interview_history.map((item) => (
+                    <li key={item.id} className="flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        <strong className="capitalize">{item.event_type.replace("_", " ")}:</strong>{" "}
+                        {item.details} (by {item.actor_name})
+                      </span>
+                      <span className="text-slate-500">{formatDate(item.created_at)}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
           </div>
         ) : (
-          <p className="text-slate-600">No interview has been scheduled.</p>
+          <p className="mt-4 text-slate-600">No interview has been scheduled.</p>
         )}
       </Section>
+
+      <HrAssessmentPanel
+        applicationId={application.id}
+        initialStatus={application.status}
+        resume={application.resume}
+        fieldProvenance={application.field_provenance ?? {}}
+        requirementStatus={application.requirement_status ?? null}
+        matchMeta={
+          match
+            ? {
+                algorithm_version: match.algorithm_version ?? null,
+                calculated_at: match.calculated_at ?? null,
+                stale: match.stale,
+              }
+            : null
+        }
+        recommendation={application.recommendation ?? null}
+        humanDecision={application.human_decision ?? null}
+        auditLogs={application.audit_logs ?? []}
+      />
     </div>
     </DashboardLayout>
 );

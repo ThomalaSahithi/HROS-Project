@@ -391,12 +391,15 @@ function initThemeToggle() {
 
     const applyTheme = (isDark) => {
         if (isDark) {
+            document.documentElement.classList.add('hros-dark');
             document.body.classList.add('hros-dark');
-            if (themeButton) themeButton.textContent = '☀️ Theme';
+            if (themeButton) themeButton.textContent = '☀️ Light';
         } else {
+            document.documentElement.classList.remove('hros-dark');
             document.body.classList.remove('hros-dark');
-            if (themeButton) themeButton.textContent = '🌙 Theme';
+            if (themeButton) themeButton.textContent = '🌙 Dark';
         }
+        refreshChartTheme();
     };
 
     // Load preference on page load
@@ -406,21 +409,23 @@ function initThemeToggle() {
             applyTheme(true);
         } else if (saved === 'light') {
             applyTheme(false);
-        } else if (document.body.classList.contains('hros-dark')) {
+        } else if (document.body.classList.contains('hros-dark') || document.documentElement.classList.contains('hros-dark')) {
             applyTheme(true);
+        } else {
+            applyTheme(false);
         }
     } catch (_) {}
 
     if (themeButton && !themeButton._themeInitialized) {
         themeButton._themeInitialized = true;
         themeButton.addEventListener('click', () => {
-            const isDark = document.body.classList.toggle('hros-dark');
+            const isDark = !document.body.classList.contains('hros-dark');
             const theme = isDark ? 'dark' : 'light';
             try {
                 localStorage.setItem('hros-theme', theme);
                 localStorage.setItem('theme', theme);
             } catch (_) {}
-            themeButton.textContent = isDark ? '☀️ Theme' : '🌙 Theme';
+            applyTheme(isDark);
         });
     }
 }
@@ -478,69 +483,161 @@ function confirmDialog(message, onConfirm) {
 /* --------------------------------------------------------------------------
    Dashboard charts (Chart.js — only runs if canvas elements exist)
    -------------------------------------------------------------------------- */
+const _hrosCharts = [];
+
+function getChartThemePalette() {
+    const isDark = document.body.classList.contains('hros-dark') || document.documentElement.classList.contains('hros-dark');
+    return {
+        text: isDark ? '#cbd5e1' : '#4a5568',
+        grid: isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(20, 47, 61, 0.08)',
+        surfaceBorder: isDark ? '#1a1a2e' : '#ffffff',
+    };
+}
+
+function refreshChartTheme() {
+    const pal = getChartThemePalette();
+    _hrosCharts.forEach(chart => {
+        if (!chart) return;
+        if (chart.options?.plugins?.legend?.labels) {
+            chart.options.plugins.legend.labels.color = pal.text;
+        }
+        if (chart.options?.scales) {
+            Object.values(chart.options.scales).forEach(axis => {
+                if (axis.ticks) axis.ticks.color = pal.text;
+                if (axis.grid) axis.grid.color = pal.grid;
+            });
+        }
+        if (chart.config?.type === 'doughnut' && chart.data?.datasets?.[0]) {
+            chart.data.datasets[0].borderColor = pal.surfaceBorder;
+        }
+        chart.update('none');
+    });
+}
+
+function showChartEmpty(canvas, msg) {
+    const parent = canvas?.parentElement;
+    if (!parent) return;
+    canvas.style.display = 'none';
+    if (!parent.querySelector('.chart-empty-msg')) {
+        const p = document.createElement('p');
+        p.className = 'muted chart-empty-msg';
+        p.style.cssText = 'text-align:center;padding:64px 16px;font-size:13px;';
+        p.textContent = msg;
+        parent.appendChild(p);
+    }
+}
+
 function initDashboardCharts() {
     if (typeof Chart === 'undefined') return;
+    const pal = getChartThemePalette();
 
     // Funnel chart (bar)
     const funnelCanvas = document.getElementById('funnelChart');
     if (funnelCanvas) {
-        fetch('/api/v1/hr/recruitment-funnel')
+        fetch('/api/v1/hr/recruitment-funnel', { credentials: 'same-origin' })
             .then(r => r.json())
             .then(data => {
-                new Chart(funnelCanvas, {
+                const rawStages = data.stages || (data.funnel || []).map(f => ({
+                    label: String(f.status || '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
+                    count: f.count || 0
+                }));
+                if (!rawStages.length) { showChartEmpty(funnelCanvas, 'No application stage data yet.'); return; }
+                const c = new Chart(funnelCanvas, {
                     type: 'bar',
                     data: {
-                        labels: (data.stages || []).map(s => s.label),
+                        labels: rawStages.map(s => s.label || String(s.status || '').replace(/_/g, ' ')),
                         datasets: [{
                             label: 'Candidates',
-                            data: (data.stages || []).map(s => s.count),
-                            backgroundColor: ['#3182ce','#00a86b','#d69e2e','#38a169','#e53e3e'],
+                            data: rawStages.map(s => s.count || 0),
+                            backgroundColor: ['#3182ce','#00a86b','#d69e2e','#805ad5','#38a169','#e53e3e'],
                             borderRadius: 6,
                         }]
                     },
-                    options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: {
+                            x: { ticks: { color: pal.text }, grid: { display: false } },
+                            y: { beginAtZero: true, ticks: { stepSize: 1, color: pal.text }, grid: { color: pal.grid } }
+                        }
+                    }
                 });
-            }).catch(() => {});
+                _hrosCharts.push(c);
+            }).catch(() => showChartEmpty(funnelCanvas, 'Unable to load funnel data.'));
     }
 
     // Job stats (horizontal bar)
     const jobChart = document.getElementById('jobStatsChart');
     if (jobChart) {
-        fetch('/api/v1/hr/job-stats')
+        fetch('/api/v1/hr/job-stats', { credentials: 'same-origin' })
             .then(r => r.json())
             .then(data => {
-                new Chart(jobChart, {
+                const jobs = (data.jobs || data.data || []).slice(0, 10);
+                if (!jobs.length) { showChartEmpty(jobChart, 'No vacancies posted yet.'); return; }
+                const c = new Chart(jobChart, {
                     type: 'bar',
                     data: {
-                        labels: (data.jobs || []).map(j => j.title.substring(0, 25)),
-                        datasets: [{
-                            label: 'Applications',
-                            data: (data.jobs || []).map(j => j.applications),
-                            backgroundColor: '#00a86b',
-                            borderRadius: 4,
-                        }]
+                        labels: jobs.map(j => String(j.title || 'Vacancy').slice(0, 28)),
+                        datasets: [
+                            {
+                                label: 'Total Applications',
+                                data: jobs.map(j => j.applications ?? j.total_applications ?? 0),
+                                backgroundColor: '#3182ce',
+                                borderRadius: 4,
+                            },
+                            {
+                                label: 'Shortlisted',
+                                data: jobs.map(j => j.shortlisted ?? 0),
+                                backgroundColor: '#00a86b',
+                                borderRadius: 4,
+                            }
+                        ]
                     },
-                    options: { indexAxis: 'y', responsive: true, plugins: { legend: { display: false } } }
+                    options: {
+                        indexAxis: 'y',
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { position: 'bottom', labels: { color: pal.text, boxWidth: 12, font: { size: 11 } } } },
+                        scales: {
+                            x: { beginAtZero: true, ticks: { stepSize: 1, color: pal.text }, grid: { color: pal.grid } },
+                            y: { ticks: { color: pal.text }, grid: { display: false } }
+                        }
+                    }
                 });
-            }).catch(() => {});
+                _hrosCharts.push(c);
+            }).catch(() => showChartEmpty(jobChart, 'Unable to load vacancy stats.'));
     }
 
     // Status doughnut
     const doughnut = document.getElementById('statusDoughnut');
     if (doughnut && window._dashStats) {
         const s = window._dashStats;
-        new Chart(doughnut, {
-            type: 'doughnut',
-            data: {
-                labels: ['Submitted','Under Review','Shortlisted','Interview','Selected','Rejected'],
-                datasets: [{
-                    data: [s.submitted||0, s.under_review||0, s.shortlisted||0, s.interview_scheduled||0, s.selected||0, s.rejected||0],
-                    backgroundColor: ['#3182ce','#9f7aea','#00a86b','#d69e2e','#38a169','#e53e3e'],
-                    borderWidth: 2,
-                }]
-            },
-            options: { responsive: true, cutout: '65%', plugins: { legend: { position: 'bottom', labels: { font: { size: 11 } } } } }
-        });
+        const counts = [s.submitted||0, s.under_review||0, s.shortlisted||0, s.interview_scheduled||0, s.selected||0, s.rejected||0];
+        const total = counts.reduce((a, b) => a + b, 0);
+        if (total === 0) {
+            showChartEmpty(doughnut, 'No applications received yet.');
+        } else {
+            const c = new Chart(doughnut, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Submitted','Under Review','Shortlisted','Interview','Selected','Rejected'],
+                    datasets: [{
+                        data: counts,
+                        backgroundColor: ['#3182ce','#9f7aea','#00a86b','#d69e2e','#38a169','#e53e3e'],
+                        borderColor: pal.surfaceBorder,
+                        borderWidth: 2,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '64%',
+                    plugins: { legend: { position: 'bottom', labels: { color: pal.text, boxWidth: 12, font: { size: 11 } } } }
+                }
+            });
+            _hrosCharts.push(c);
+        }
     }
 }
 
@@ -578,7 +675,7 @@ function initAiButton(btnId, endpoint, resultContainerId, method = 'POST') {
             container.innerHTML = formatAiResult(data, endpoint);
             showToast('AI analysis complete', 'success');
         } catch (err) {
-            container.innerHTML = `<div class="alert alert-danger">${err.message}</div>`;
+            container.innerHTML = `<div class="alert alert-danger">${escapeHtml(err.message || 'Request failed')}</div>`;
             showToast(err.message, 'error');
         } finally {
             btn.disabled = false;
@@ -587,51 +684,121 @@ function initAiButton(btnId, endpoint, resultContainerId, method = 'POST') {
     });
 }
 
+function _friendlyAnswerType(t) {
+    const map = {
+        long_text: 'Detailed response',
+        short_text: 'Short answer',
+        multiple_choice: 'Multiple choice',
+        yes_no: 'Yes / No',
+        numeric: 'Number',
+    };
+    return map[String(t || '').toLowerCase()] || String(t || '').replace(/_/g, ' ');
+}
+
+function _renderPlainValue(val) {
+    if (val === null || val === undefined || val === '') return '<span class="muted">Not provided</span>';
+    if (typeof val === 'boolean') return val ? 'Yes' : 'No';
+    if (typeof val === 'number') return String(val);
+    if (typeof val === 'string') return escapeHtml(val);
+    if (Array.isArray(val)) {
+        if (!val.length) return '<span class="muted">None</span>';
+        return '<ul style="margin:4px 0 0;padding-left:18px;">' + val.map(v => `<li>${_renderPlainValue(v)}</li>`).join('') + '</ul>';
+    }
+    if (typeof val === 'object') {
+        const entries = Object.entries(val).filter(([, v]) => v !== null && v !== undefined && v !== '');
+        if (!entries.length) return '<span class="muted">None</span>';
+        return '<div style="display:grid;gap:4px;">' + entries.map(([k, v]) => {
+            const lbl = escapeHtml(k.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()));
+            return `<div><strong>${lbl}:</strong> ${_renderPlainValue(v)}</div>`;
+        }).join('') + '</div>';
+    }
+    return escapeHtml(String(val));
+}
+
 function formatAiResult(data, endpoint) {
-    // Screening questions
+    if (!data || typeof data !== 'object') {
+        return `<div class="alert alert-info">${escapeHtml(String(data || 'No output'))}</div>`;
+    }
+
+    // 1. Screening questions
     if (data.questions && Array.isArray(data.questions)) {
-        let html = '<div class="alert alert-info"><strong>🤖 AI Generated Questions</strong><ol style="margin:12px 0 0;padding-left:20px;">';
+        let html = '<div class="ai-block" style="margin-top:0;">';
+        html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">';
+        html += '<strong class="ai-label" style="margin:0;">Suggested Screening Questions</strong>';
+        html += `<span class="muted" style="font-size:11px;">${data.questions.length} questions · For HR review</span></div>`;
+        html += '<ol class="ai-q-list">';
         data.questions.forEach(q => {
-            const text = typeof q === 'string' ? q : (q.text || q.question || q.content || JSON.stringify(q));
-            const type = q.answer_type || q.type || '';
-            html += `<li style="margin-bottom:8px;line-height:1.5;">${text}`;
-            if (type) html += ` <span class="badge" style="font-size:10px;margin-left:4px;">${type}</span>`;
-            html += '</li>';
+            const text = typeof q === 'string' ? q : (q.text || q.question || q.content || '');
+            const typeLabel = q.answer_type ? _friendlyAnswerType(q.answer_type) : '';
+            const reqBadge = q.required ? '<span class="badge badge-submitted" style="font-size:10px;">Required</span>' : '';
+            const options = Array.isArray(q.options) && q.options.length
+                ? `<div class="ai-q-guidance"><strong>Options:</strong> ${q.options.map(o => escapeHtml(String(o))).join(' · ')}</div>`
+                : '';
+            const guidance = (q.rubric && typeof q.rubric === 'object' && q.rubric.guidance)
+                ? `<div class="ai-q-guidance"><strong>What to look for:</strong> ${escapeHtml(String(q.rubric.guidance))}</div>`
+                : (typeof q.rubric === 'string' && q.rubric.trim()
+                    ? `<div class="ai-q-guidance"><strong>What to look for:</strong> ${escapeHtml(q.rubric)}</div>` : '');
+            html += `<li class="ai-q-item"><div style="font-weight:600;line-height:1.45;">${escapeHtml(String(text))}</div>`;
+            html += `<div class="ai-q-meta">${typeLabel ? `<span class="badge badge-draft" style="font-size:10px;">${escapeHtml(typeLabel)}</span>` : ''}${reqBadge}</div>`;
+            html += `${options}${guidance}</li>`;
         });
-        html += '</ol>';
-        if (data.template_id) html += `<p style="margin-top:8px;font-size:11px;color:#718096;">Template updated · ${data.questions.length} questions generated</p>`;
+        html += '</ol></div>';
+        return html;
+    }
+
+    // 2. Candidate Rankings
+    if (data.rankings && Array.isArray(data.rankings)) {
+        if (!data.rankings.length) {
+            return '<div class="alert alert-info">No applicant rankings generated yet. Calculate candidate matches first.</div>';
+        }
+        let html = '<div class="ai-block" style="margin-top:0;"><strong class="ai-label">Advisory Applicant Rankings</strong>';
+        html += '<div class="table-wrapper" style="margin-top:8px;"><table class="data-table" style="width:100%;font-size:13px;"><thead><tr><th>Rank</th><th>Candidate</th><th>Match</th><th>Composite</th><th>Screening</th></tr></thead><tbody>';
+        data.rankings.forEach((r, i) => {
+            const rank = r.position ?? (i + 1);
+            const matchScore = r.match_score != null ? `${Math.round(r.match_score)}%` : '—';
+            const compScore = (r.ranking_score ?? r.composite_score ?? r.score) != null ? `${Math.round(r.ranking_score ?? r.composite_score ?? r.score)}%` : '—';
+            const screen = r.screening_status ? String(r.screening_status).replace(/_/g, ' ') : 'Not started';
+            html += `<tr><td><strong>#${rank}</strong></td><td>${escapeHtml(String(r.candidate_name || r.name || '—'))}</td><td>${matchScore}</td><td><strong>${compScore}</strong></td><td>${escapeHtml(screen)}</td></tr>`;
+        });
+        html += '</tbody></table></div></div>';
+        return html;
+    }
+
+    // 3. Screening Summary / Candidate Summary
+    const details = (data.details && typeof data.details === 'object') ? data.details : data;
+    const mainSummary = data.summary || details.overall_summary || details.summary || data.reply || data.message;
+    if (mainSummary) {
+        let html = '<div class="ai-block" style="margin-top:0;">';
+        html += '<span class="ai-label">AI Summary (For HR Review)</span>';
+        html += `<p style="margin:6px 0 10px;line-height:1.55;font-size:13px;">${escapeHtml(String(mainSummary))}</p>`;
+
+        const sections = [
+            ['Strengths', details.strengths || details.key_strengths],
+            ['Experience Highlights', details.experience_highlights],
+            ['Qualifications', details.qualification_summary ? [details.qualification_summary] : null],
+            ['Areas to Review / Concerns', details.concerns || details.areas_for_verification],
+            ['Suggested Follow-Up Questions', details.questions_to_probe],
+        ];
+        sections.forEach(([title, items]) => {
+            if (Array.isArray(items) && items.length) {
+                html += `<div style="margin-top:8px;"><strong style="font-size:12px;">${title}</strong><ul style="margin:4px 0 0;padding-left:18px;font-size:12px;">${items.map(it => `<li>${escapeHtml(String(it))}</li>`).join('')}</ul></div>`;
+            }
+        });
         html += '</div>';
         return html;
     }
-    // Rankings
-    if (data.rankings && Array.isArray(data.rankings)) {
-        let html = '<div class="alert alert-info"><strong>🏆 Candidate Rankings</strong><table class="data-table" style="width:100%;margin-top:12px;font-size:13px;"><thead><tr><th>#</th><th>Candidate</th><th>Score</th><th>Status</th></tr></thead><tbody>';
-        data.rankings.forEach((r, i) => {
-            html += `<tr><td>${i + 1}</td><td>${r.candidate_name || r.name || '—'}</td><td><strong>${r.composite_score || r.score || r.total_score || '—'}%</strong></td><td>${r.screening_status || r.status || '—'}</td></tr>`;
-        });
-        html += '</tbody></table></div>';
-        return html;
-    }
-    // Summary text
-    if (data.summary || data.reply || data.message || data.result) {
-        const text = data.summary || data.reply || data.message || data.result;
-        return `<div class="alert alert-info"><strong>🤖 AI Analysis</strong><p style="margin-top:8px;line-height:1.6;white-space:pre-wrap;">${text}</p></div>`;
-    }
-    // Generic: format nicely
-    let html = '<div class="alert alert-info"><strong>🤖 AI Result</strong><dl style="margin:12px 0 0;">';
+
+    // 4. Generic human-readable fallback (never raw JSON)
+    let html = '<div class="ai-block" style="margin-top:0;"><span class="ai-label">Result</span><dl style="margin:8px 0 0;">';
     for (const [key, val] of Object.entries(data)) {
-        if (key === 'detail' || key === 'status_code') continue;
-        const label = key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-        let display;
-        if (val === null || val === undefined) display = '—';
-        else if (Array.isArray(val)) display = val.length > 0 ? `<ul style="margin:0;padding-left:16px;">${val.map(v => `<li>${typeof v === 'object' ? (v.text || v.name || v.question || JSON.stringify(v)) : v}</li>`).join('')}</ul>` : '(none)';
-        else if (typeof val === 'object') display = `<pre style="margin:0;font-size:11px;white-space:pre-wrap;">${JSON.stringify(val, null, 2)}</pre>`;
-        else display = String(val);
-        html += `<dt style="font-weight:600;font-size:12px;color:#718096;margin-top:8px;">${label}</dt><dd style="margin:2px 0 0 0;">${display}</dd>`;
+        if (['detail', 'status_code', 'human_review_required', 'ai_disclaimer', 'source', 'vacancy_id', 'application_id', 'screening_id'].includes(key)) continue;
+        const label = escapeHtml(key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()));
+        html += `<dt style="font-weight:600;font-size:12px;margin-top:8px;">${label}</dt><dd style="margin:2px 0 0;font-size:13px;">${_renderPlainValue(val)}</dd>`;
     }
     html += '</dl></div>';
     return html;
 }
+window.formatHrosAiResult = formatAiResult;
 
 /* --------------------------------------------------------------------------
    Star rating widget (strictly 5 stars: 1 to 5)

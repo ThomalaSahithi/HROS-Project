@@ -1,54 +1,137 @@
-﻿{% extends 'base.html' %}
+{% extends 'base.html' %}
 {% block extra_head %}
 <style>
-.auth-card { max-width: 500px; margin: 30px auto; background: #fff; border-radius: 16px; box-shadow: 0 8px 40px rgba(0,0,0,.1); overflow: hidden; }
-.auth-header { background: linear-gradient(135deg, #142f3d, #1e4a5e); padding: 24px 32px; color: #fff; }
-.auth-header h1 { margin: 0; font-size: 20px; font-weight: 700; }
-.auth-header p { margin: 4px 0 0; font-size: 13px; opacity: .85; }
-.auth-body { padding: 28px 32px 32px; }
-.auth-field { margin-bottom: 16px; }
+.auth-main {
+    background: linear-gradient(180deg, rgba(14, 35, 48, 0.55), rgba(20, 47, 61, 0.72)), var(--color-bg, #f4f7f8);
+}
+.auth-card {
+    max-width: 470px;
+    width: 100%;
+    margin: 24px auto;
+    background: #fff;
+    border-radius: 16px;
+    box-shadow: 0 20px 50px rgba(20, 47, 61, .28);
+    border: 1px solid var(--color-border, #e2e8f0);
+    overflow: hidden;
+    color: var(--color-text, #17232c);
+}
+.auth-close-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 24px 0;
+}
+.auth-role-kicker {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-accent-dark, #007a4e);
+}
+.auth-close-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    border: 1px solid #64748b;
+    color: #475569;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    font-size: 14px;
+}
+.auth-close-btn:hover { background: #f1f5f9; color: #0f172a; }
+.auth-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-bottom: 1px solid #e2e8f0;
+    margin: 6px 24px 0;
+}
+.auth-tab {
+    padding: 10px 12px 12px;
+    text-align: center;
+    cursor: pointer;
+    font-weight: 500;
+    font-size: 14px;
+    color: #334155;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    transition: all .2s;
+}
+.auth-tab.active {
+    color: var(--color-primary, #142f3d);
+    font-weight: 600;
+    border-bottom-color: var(--color-accent, #00a86b);
+}
+.auth-tab:hover:not(.active) { color: var(--color-primary, #142f3d); }
+.auth-body { padding: 20px 28px 28px; }
+.auth-field { margin-bottom: 14px; }
 .auth-field label { display: block; font-size: 13px; font-weight: 600; color: #2d3748; margin-bottom: 5px; }
-.auth-field label .req { color: #142f3d; }
-.auth-field input { width: 100%; padding: 10px 14px; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 14px; transition: border-color .2s; box-sizing: border-box; }
-.auth-field input:focus { border-color: #142f3d; outline: none; box-shadow: 0 0 0 3px rgba(20,47,61,.1); }
-.auth-field .hint { font-size: 11px; color: #a0aec0; margin-top: 3px; }
-.password-wrap { position: relative; }
-.password-wrap input { padding-right: 42px; }
-.toggle-pwd { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; font-size: 18px; color: #a0aec0; padding: 4px; }
-.toggle-pwd:hover { color: #4a5568; }
-.captcha-row { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; }
-.captcha-display { background: linear-gradient(135deg, #f7fafc, #edf2f7); padding: 10px 20px; border-radius: 8px; font-family: 'Courier New', monospace; font-size: 20px; font-weight: 700; letter-spacing: 6px; color: #2d3748; border: 1px solid #e2e8f0; user-select: none; }
-.captcha-refresh { background: none; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px; cursor: pointer; color: #718096; font-size: 13px; display: flex; align-items: center; gap: 4px; }
-.captcha-refresh:hover { border-color: #142f3d; color: #142f3d; }
-.otp-section { background: #f7fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
-.otp-section h3 { margin: 0 0 8px; font-size: 14px; color: #2d3748; }
+.auth-field label .req { color: #ef4444; }
+.auth-field input { width: 100%; padding: 10px 14px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; transition: border-color .2s; box-sizing: border-box; }
+.auth-field input:focus { border-color: var(--color-primary, #142f3d); outline: none; box-shadow: 0 0 0 3px rgba(20,47,61,.12); }
+.auth-field .hint { font-size: 11px; color: #64748b; margin-top: 3px; }
+.password-wrap {
+    display: flex;
+    align-items: stretch;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #fff;
+}
+.password-wrap:focus-within {
+    border-color: var(--color-primary, #142f3d);
+    box-shadow: 0 0 0 3px rgba(20,47,61,.12);
+}
+.password-wrap input { border: none; box-shadow: none; flex: 1; }
+.password-wrap input:focus { box-shadow: none; }
+.toggle-pwd {
+    background: #f8fafc;
+    border: none;
+    border-left: 1px solid #e2e8f0;
+    cursor: pointer;
+    font-size: 15px;
+    color: var(--color-primary, #142f3d);
+    padding: 0 12px;
+}
+.toggle-pwd:hover { background: #f1f5f9; }
+.captcha-row { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
+.captcha-display { background: #eceef1; padding: 10px 20px; min-width: 140px; text-align: center; border-radius: 6px; font-family: 'Courier New', monospace; font-size: 17px; font-weight: 600; letter-spacing: 3px; color: #1e293b; user-select: none; }
+.captcha-refresh { background: none; border: none; border-radius: 6px; padding: 8px 10px; cursor: pointer; color: #334155; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
+.captcha-refresh:hover { background: #f1f5f9; color: #0f172a; }
+.otp-section { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+.otp-section h3 { margin: 0 0 8px; font-size: 14px; color: #1e293b; }
 .otp-row { display: flex; gap: 8px; align-items: center; }
-.otp-row input { flex: 1; }
-.otp-btn { padding: 10px 18px; background: #4a5568; color: #fff; border: none; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-.otp-btn:hover { background: #2d3748; }
+.otp-row input { flex: 1; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; }
+.otp-btn { padding: 10px 18px; background: var(--color-primary, #142f3d); color: #fff; border: none; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.otp-btn:hover { background: var(--color-primary-dark, #0e2330); }
 .otp-btn:disabled { opacity: .5; cursor: not-allowed; }
-.otp-status { font-size: 12px; margin-top: 6px; }
-.otp-status.success { color: #276749; }
-.otp-status.error { color: #142f3d; }
-.auth-btn { width: 100%; padding: 12px; background: linear-gradient(135deg, #142f3d, #1e4a5e); color: #fff; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer; transition: all .2s; }
-.auth-btn:hover { background: linear-gradient(135deg, #0e2330, #142f3d); }
-.auth-btn:disabled { opacity: .5; cursor: not-allowed; }
-.auth-link { text-align: center; margin-top: 20px; font-size: 13px; color: #718096; }
-.auth-link a { color: #142f3d; font-weight: 600; text-decoration: none; }
+.otp-status { font-size: 12px; margin-top: 8px; }
+.otp-status.success { color: #065f46; }
+.otp-status.error { color: #b91c1c; }
+.auth-btn { width: 100%; padding: 11px 16px; background: linear-gradient(135deg, var(--color-primary, #142f3d), var(--color-primary-light, #1e4a5e)); color: #fff; border: none; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; transition: filter .2s; }
+.auth-btn:hover { filter: brightness(1.08); }
+.auth-link { text-align: center; margin-top: 16px; font-size: 13px; color: #334155; }
+.auth-link a { color: var(--color-accent-dark, #007a4e); font-weight: 600; text-decoration: none; }
 .auth-link a:hover { text-decoration: underline; }
-.alert { background: #ebf8ff; border: 1px solid #bee3f8; color: #142f3d; padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 16px; }
-.step-indicator { display: flex; gap: 0; margin-bottom: 24px; }
-.step { flex: 1; text-align: center; padding: 10px; font-size: 12px; font-weight: 600; color: #a0aec0; border-bottom: 3px solid #e2e8f0; transition: all .2s; }
-.step.active { color: #142f3d; border-bottom-color: #142f3d; }
-.step.done { color: #276749; border-bottom-color: #38a169; }
+.auth-alert { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; padding: 10px 12px; border-radius: 6px; font-size: 12px; margin-bottom: 14px; }
+.step-indicator { display: flex; gap: 0; margin-bottom: 18px; }
+.step { flex: 1; text-align: center; padding: 8px; font-size: 12px; font-weight: 600; color: #94a3b8; border-bottom: 3px solid #e2e8f0; transition: all .2s; }
+.step.active { color: var(--color-primary, #142f3d); border-bottom-color: var(--color-accent, #00a86b); }
+.step.done { color: #065f46; border-bottom-color: #00a86b; }
 </style>
 {% endblock %}
 
 {% block content %}
 <section class="auth-card">
-    <div class="auth-header">
-        <h1>🏥 Create Your HROS Account</h1>
-        <p>Register to browse vacancies and track your applications.</p>
+    <div class="auth-close-row">
+        <span class="auth-role-kicker" id="reg-kicker">Candidate Registration</span>
+        <a href="/" class="auth-close-btn" aria-label="Close registration">×</a>
+    </div>
+    <div class="auth-tabs">
+        <button type="button" class="auth-tab active" id="reg-tab-candidate" onclick="switchRegTab('candidate')">Candidate</button>
+        <button type="button" class="auth-tab" id="reg-tab-admin" onclick="switchRegTab('admin')">Admin</button>
     </div>
     <div class="auth-body">
         <div class="step-indicator">
@@ -57,32 +140,37 @@
             <div class="step" id="step3-ind">③ Done</div>
         </div>
 
-        {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+        <div id="reg-error" class="auth-alert" {% if not error %}style="display:none;"{% endif %}>{{ error or '' }}</div>
+        <input type="hidden" id="reg-role" value="candidate">
 
         <!-- Step 1: Registration form -->
         <div id="step1">
             <div class="auth-field">
-                <label>Full Name <span class="req">*</span></label>
+                <label id="reg-name-label" for="reg-name">Full Name <span class="req">*</span></label>
                 <input id="reg-name" type="text" required placeholder="Enter your full name">
             </div>
+            <div class="auth-field" id="admin-dept-field" style="display:none;">
+                <label for="reg-department">Hospital / Department <span class="req">*</span></label>
+                <input id="reg-department" type="text" placeholder="e.g. City General Hospital · HR Administration">
+            </div>
             <div class="auth-field">
-                <label>Email Address <span class="req">*</span></label>
+                <label id="reg-email-label" for="reg-email">Email Address <span class="req">*</span></label>
                 <input id="reg-email" type="email" required placeholder="Enter your email">
             </div>
             <div class="auth-field">
-                <label>Phone Number <span class="req">*</span></label>
+                <label for="reg-phone">Phone Number <span class="req">*</span></label>
                 <input id="reg-phone" type="tel" required placeholder="e.g. 9876543210" minlength="7" maxlength="15">
-                <div class="hint">Used for OTP verification and interview notifications</div>
+                <div class="hint">Used for OTP verification and notifications</div>
             </div>
             <div class="auth-field">
-                <label>Password <span class="req">*</span> <span class="hint">(minimum 12 characters)</span></label>
+                <label for="reg-password">Password <span class="req">*</span> <span class="hint" style="display:inline;">(min 12 chars)</span></label>
                 <div class="password-wrap">
                     <input id="reg-password" type="password" required placeholder="Create a strong password" minlength="12">
                     <button type="button" class="toggle-pwd" onclick="togglePassword(this)">👁</button>
                 </div>
             </div>
             <div class="auth-field">
-                <label>Confirm Password <span class="req">*</span></label>
+                <label for="reg-confirm">Confirm Password <span class="req">*</span></label>
                 <div class="password-wrap">
                     <input id="reg-confirm" type="password" required placeholder="Re-enter your password" minlength="12">
                     <button type="button" class="toggle-pwd" onclick="togglePassword(this)">👁</button>
@@ -92,35 +180,35 @@
             <input type="hidden" id="captcha-token" value="{{ captcha_token }}">
             <div class="captcha-row">
                 <div class="captcha-display" id="captcha-text">{{ captcha_text }}</div>
-                <button type="button" class="captcha-refresh" onclick="refreshCaptcha()">🔄 Refresh</button>
+                <button type="button" class="captcha-refresh" onclick="refreshCaptcha()">↻ Refresh</button>
             </div>
             <div class="auth-field">
-                <label>Captcha <span class="req">*</span></label>
+                <label for="reg-captcha">Captcha <span class="req">*</span></label>
                 <input id="reg-captcha" type="text" required placeholder="Enter the captcha shown above" autocomplete="off" maxlength="10">
             </div>
 
-            <button type="button" class="auth-btn" onclick="sendOtp()">Send OTP & Continue →</button>
+            <button type="button" class="auth-btn" id="send-otp-btn" onclick="sendOtp()">Send OTP &amp; Continue →</button>
         </div>
 
         <!-- Step 2: OTP Verification -->
         <div id="step2" style="display:none;">
             <div class="otp-section">
-                <h3>📱 Verification Code</h3>
-                <p style="font-size:13px;color:#718096;margin:0 0 12px;">We've sent a verification code to your email/phone. Enter it below.</p>
+                <h3>Verification Code</h3>
+                <p style="font-size:13px;color:#475569;margin:0 0 12px;">Enter the 6-digit verification code sent to your phone/email.</p>
                 <div class="otp-row">
-                    <input id="otp-input" type="text" placeholder="Enter 6-digit OTP" maxlength="6" pattern="[0-9]{6}" style="font-size:18px;letter-spacing:8px;text-align:center;font-weight:700;">
-                    <button type="button" class="otp-btn" onclick="verifyAndRegister()">Verify & Register</button>
+                    <input id="otp-input" type="text" placeholder="6-digit OTP" maxlength="6" pattern="[0-9]{6}" style="font-size:18px;letter-spacing:6px;text-align:center;font-weight:700;">
+                    <button type="button" class="otp-btn" onclick="verifyAndRegister()">Verify &amp; Register</button>
                 </div>
                 <div id="otp-status" class="otp-status"></div>
                 <div style="margin-top:12px;display:flex;gap:8px;">
-                    <button type="button" class="otp-btn" style="background:#718096;font-size:11px;padding:6px 12px;" id="resend-btn" disabled onclick="resendOtp()">Resend OTP (<span id="resend-timer">60</span>s)</button>
-                    <button type="button" class="otp-btn" style="background:transparent;color:#718096;border:1px solid #e2e8f0;font-size:11px;padding:6px 12px;" onclick="goBack()">← Back</button>
+                    <button type="button" class="otp-btn" style="background:#64748b;font-size:11px;padding:6px 12px;" id="resend-btn" disabled onclick="resendOtp()">Resend OTP (<span id="resend-timer">60</span>s)</button>
+                    <button type="button" class="otp-btn" style="background:transparent;color:#475569;border:1px solid #cbd5e1;font-size:11px;padding:6px 12px;" onclick="goBack()">← Back</button>
                 </div>
             </div>
         </div>
 
         <div class="auth-link">
-            Already registered? <a href="/login">Sign In</a>
+            Already registered ? <a id="signin-link" href="/login?role=candidate">Sign In</a>
         </div>
     </div>
 </section>
@@ -128,6 +216,50 @@
 <script>
 let otpSessionId = null;
 let resendCountdown = null;
+
+function showRegError(msg) {
+    const el = document.getElementById('reg-error');
+    if (!msg) {
+        el.style.display = 'none';
+        el.textContent = '';
+    } else {
+        el.textContent = msg;
+        el.style.display = 'block';
+    }
+}
+
+function switchRegTab(role) {
+    document.querySelectorAll('.auth-tab').forEach(t => t.classList.remove('active'));
+    document.getElementById('reg-tab-' + role).classList.add('active');
+    document.getElementById('reg-role').value = role;
+    showRegError('');
+
+    const kicker = document.getElementById('reg-kicker');
+    const deptField = document.getElementById('admin-dept-field');
+    const nameLbl = document.getElementById('reg-name-label');
+    const emailLbl = document.getElementById('reg-email-label');
+    const signInLink = document.getElementById('signin-link');
+
+    if (role === 'admin') {
+        kicker.textContent = 'Admin Registration';
+        deptField.style.display = 'block';
+        nameLbl.innerHTML = 'Admin Full Name <span class="req">*</span>';
+        emailLbl.innerHTML = 'Admin Email Address <span class="req">*</span>';
+        signInLink.href = '/login?role=admin';
+    } else {
+        kicker.textContent = 'Candidate Registration';
+        deptField.style.display = 'none';
+        nameLbl.innerHTML = 'Full Name <span class="req">*</span>';
+        emailLbl.innerHTML = 'Email Address <span class="req">*</span>';
+        signInLink.href = '/login?role=candidate';
+    }
+}
+
+(function initRegTab() {
+    const params = new URLSearchParams(window.location.search);
+    const paramRole = params.get('role') || params.get('tab');
+    switchRegTab(paramRole === 'admin' ? 'admin' : 'candidate');
+})();
 
 function togglePassword(btn) {
     const input = btn.previousElementSibling;
@@ -145,19 +277,23 @@ async function refreshCaptcha() {
 }
 
 function validate() {
+    showRegError('');
+    const role = document.getElementById('reg-role').value;
     const name = document.getElementById('reg-name').value.trim();
+    const dept = document.getElementById('reg-department').value.trim();
     const email = document.getElementById('reg-email').value.trim();
     const phone = document.getElementById('reg-phone').value.trim();
     const pwd = document.getElementById('reg-password').value;
     const confirm = document.getElementById('reg-confirm').value;
     const captcha = document.getElementById('reg-captcha').value.trim();
 
-    if (!name || name.length < 2) { alert('Please enter your full name.'); return false; }
-    if (!email || !email.includes('@')) { alert('Please enter a valid email.'); return false; }
-    if (!phone || phone.length < 7) { alert('Please enter a valid phone number.'); return false; }
-    if (pwd.length < 12) { alert('Password must be at least 12 characters.'); return false; }
-    if (pwd !== confirm) { alert('Passwords do not match.'); return false; }
-    if (!captcha) { alert('Please enter the captcha.'); return false; }
+    if (!name || name.length < 2) { showRegError('Please enter your full name.'); return false; }
+    if (role === 'admin' && !dept) { showRegError('Please enter your Hospital / Department.'); return false; }
+    if (!email || !email.includes('@')) { showRegError('Please enter a valid email address.'); return false; }
+    if (!phone || phone.length < 7) { showRegError('Please enter a valid phone number.'); return false; }
+    if (pwd.length < 12) { showRegError('Password must be at least 12 characters.'); return false; }
+    if (pwd !== confirm) { showRegError('Passwords do not match.'); return false; }
+    if (!captcha) { showRegError('Please enter the captcha.'); return false; }
     return true;
 }
 
@@ -169,25 +305,22 @@ async function sendOtp() {
     const phone = document.getElementById('reg-phone').value.trim();
 
     try {
-        // Validate captcha first
         const cr = await fetch('/api/v1/auth/captcha/validate', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({token: captchaToken, answer: captchaInput}),
         });
         const cd = await cr.json();
-        if (!cd.valid) { alert('Invalid captcha. Please try again.'); refreshCaptcha(); return; }
+        if (!cd.valid) { showRegError('Invalid captcha. Please try again.'); refreshCaptcha(); return; }
 
-        // Check if email already exists
         const er = await fetch('/api/v1/auth/check-email', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({email}),
         });
         const ed = await er.json();
-        if (ed.exists) { alert('An account with this email already exists.'); return; }
+        if (ed.exists) { showRegError('An account with this email already exists.'); return; }
 
-        // Send OTP
         const or_ = await fetch('/api/v1/auth/send-otp', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -196,7 +329,6 @@ async function sendOtp() {
         const od = await or_.json();
         otpSessionId = od.session_id;
 
-        // Show step 2
         document.getElementById('step1').style.display = 'none';
         document.getElementById('step2').style.display = 'block';
         document.getElementById('step1-ind').classList.replace('active', 'done');
@@ -206,14 +338,19 @@ async function sendOtp() {
 
         startResendTimer();
     } catch(e) {
-        alert('Error: ' + e.message);
+        showRegError('Error sending verification code: ' + e.message);
     }
 }
 
 async function verifyAndRegister() {
     const otp = document.getElementById('otp-input').value.trim();
-    if (!otp || otp.length < 4) { alert('Please enter the OTP.'); return; }
+    if (!otp || otp.length < 4) {
+        document.getElementById('otp-status').textContent = 'Please enter the verification code.';
+        document.getElementById('otp-status').className = 'otp-status error';
+        return;
+    }
 
+    const role = document.getElementById('reg-role').value;
     try {
         const r = await fetch('/api/v1/auth/verify-and-register', {
             method: 'POST',
@@ -225,6 +362,8 @@ async function verifyAndRegister() {
                 email: document.getElementById('reg-email').value.trim(),
                 phone: document.getElementById('reg-phone').value.trim(),
                 password: document.getElementById('reg-password').value,
+                role: role,
+                department: document.getElementById('reg-department').value.trim(),
             }),
         });
         const d = await r.json();
@@ -235,7 +374,7 @@ async function verifyAndRegister() {
         }
         document.getElementById('step2-ind').classList.replace('active', 'done');
         document.getElementById('step3-ind').classList.add('done');
-        window.location.href = '/login?registered=1';
+        window.location.href = '/login?registered=1&role=' + encodeURIComponent(role);
     } catch(e) {
         document.getElementById('otp-status').textContent = 'Error: ' + e.message;
         document.getElementById('otp-status').className = 'otp-status error';
@@ -250,8 +389,12 @@ function startResendTimer() {
     clearInterval(resendCountdown);
     resendCountdown = setInterval(() => {
         seconds--;
-        timer.textContent = seconds;
-        if (seconds <= 0) { clearInterval(resendCountdown); btn.disabled = false; btn.textContent = 'Resend OTP'; }
+        if (timer) timer.textContent = seconds;
+        if (seconds <= 0) {
+            clearInterval(resendCountdown);
+            btn.disabled = false;
+            btn.textContent = 'Resend OTP';
+        }
     }, 1000);
 }
 

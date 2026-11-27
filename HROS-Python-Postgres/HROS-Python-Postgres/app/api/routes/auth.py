@@ -23,6 +23,8 @@ class RegisterRequest(BaseModel):
     password: str = Field(min_length=12, max_length=128)
     full_name: str = Field(min_length=2, max_length=200)
     phone: str = Field(min_length=7, max_length=30)
+    role: str = Field(default="candidate", max_length=32)
+    department: str | None = Field(default=None, max_length=200)
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -40,11 +42,31 @@ GENERIC_RESET_MESSAGE = (
 )
 
 
+def _resolve_admin_hospital_id(db: Session, department: str | None = None):
+    existing_hid = db.execute(
+        text("SELECT id FROM hospitals ORDER BY created_at ASC LIMIT 1")
+    ).scalar()
+    if existing_hid:
+        return existing_hid
+    new_hid = uuid4()
+    hospital_name = (department or "").strip() or "HROS General Hospital"
+    db.execute(
+        text("INSERT INTO hospitals (id, name) VALUES (:id, :name)"),
+        {"id": new_hid, "name": hospital_name},
+    )
+    return new_hid
+
+
 @router.post("/register", status_code=201)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     email = str(payload.email).strip().lower()
     full_name = payload.full_name.strip()
     phone = payload.phone.strip()
+    target_role = (
+        "admin"
+        if str(payload.role or "").strip().lower() == "admin"
+        else "candidate"
+    )
 
     if len(full_name) < 2:
         raise HTTPException(status_code=400, detail="Please enter your full name.")
@@ -71,12 +93,18 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
                 detail="An account with this email already exists.",
             )
 
+        hospital_id = (
+            _resolve_admin_hospital_id(db, payload.department)
+            if target_role == "admin"
+            else None
+        )
+
         db.execute(
             text("""
                 INSERT INTO user_profiles (user_id, role, hospital_id)
-                VALUES (:user_id, 'candidate', NULL)
+                VALUES (:user_id, :role, :hospital_id)
             """),
-            {"user_id": user_id},
+            {"user_id": user_id, "role": target_role, "hospital_id": hospital_id},
         )
 
         db.execute(
@@ -90,19 +118,20 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
             },
         )
 
-        db.execute(
-            text("""
-                INSERT INTO candidates (id, user_id, full_name, email, phone)
-                VALUES (:id, :user_id, :full_name, :email, :phone)
-            """),
-            {
-                "id": candidate_id,
-                "user_id": user_id,
-                "full_name": full_name,
-                "email": email,
-                "phone": phone,
-            },
-        )
+        if target_role == "candidate":
+            db.execute(
+                text("""
+                    INSERT INTO candidates (id, user_id, full_name, email, phone)
+                    VALUES (:id, :user_id, :full_name, :email, :phone)
+                """),
+                {
+                    "id": candidate_id,
+                    "user_id": user_id,
+                    "full_name": full_name,
+                    "email": email,
+                    "phone": phone,
+                },
+            )
 
         db.commit()
 
@@ -122,12 +151,12 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
             detail="Unable to create your account.",
         )
 
-
     return {
         "success": True,
         "user_id": str(user_id),
         "email": email,
-        "message": "Your account has been created. You can now sign in.",
+        "role": target_role,
+        "message": f"Your {target_role} account has been created. You can now sign in.",
     }
 
 
@@ -335,26 +364,42 @@ def check_email_endpoint(payload: dict, db: Session = Depends(get_db)):
 
 @router.post('/verify-and-register', tags=['otp'])
 def verify_and_register(payload: dict, db: Session = Depends(get_db)):
-    from app.services.otp import verify_otp
+    from app.services.otp import verify_otp as _verify
     session_id = payload.get('session_id', '')
     otp = payload.get('otp', '')
     full_name = payload.get('full_name', '').strip()
     email = payload.get('email', '').strip().lower()
     phone = payload.get('phone', '').strip()
     password = payload.get('password', '')
+    department = str(payload.get('department', '') or '').strip()
+    target_role = (
+        'admin'
+        if str(payload.get('role', '')).strip().lower() == 'admin'
+        else 'candidate'
+    )
     if not all([full_name, email, phone, password]):
         raise HTTPException(422, 'All fields are required')
     if len(password) < 12:
         raise HTTPException(422, 'Password must be at least 12 characters')
-    from app.services.otp import verify_otp as _verify
     if not _verify(session_id, otp):
         raise HTTPException(400, 'Invalid or expired OTP. Please try again.')
     if db.execute(text("SELECT 1 FROM user_credentials WHERE lower(email)=lower(:e)"), {'e': email}).first():
         raise HTTPException(409, 'An account with this email already exists.')
     uid = uuid4()
     cid = uuid4()
-    db.execute(text("INSERT INTO user_profiles(user_id,role,hospital_id) VALUES(:uid,'candidate',NULL)"), {'uid': uid})
-    db.execute(text("INSERT INTO user_credentials(user_id,email,password_hash) VALUES(:uid,:email,:pw)"), {'uid': uid, 'email': email, 'pw': hash_password(password)})
-    db.execute(text("INSERT INTO candidates(id,user_id,full_name,email,phone) VALUES(:id,:uid,:name,:email,:phone)"), {'id': cid, 'uid': uid, 'name': full_name, 'email': email, 'phone': phone})
+    hospital_id = _resolve_admin_hospital_id(db, department) if target_role == 'admin' else None
+    db.execute(
+        text("INSERT INTO user_profiles(user_id,role,hospital_id) VALUES(:uid,:role,:hid)"),
+        {'uid': uid, 'role': target_role, 'hid': hospital_id},
+    )
+    db.execute(
+        text("INSERT INTO user_credentials(user_id,email,password_hash) VALUES(:uid,:email,:pw)"),
+        {'uid': uid, 'email': email, 'pw': hash_password(password)},
+    )
+    if target_role == 'candidate':
+        db.execute(
+            text("INSERT INTO candidates(id,user_id,full_name,email,phone) VALUES(:id,:uid,:name,:email,:phone)"),
+            {'id': cid, 'uid': uid, 'name': full_name, 'email': email, 'phone': phone},
+        )
     db.commit()
-    return {'registered': True, 'email': email}
+    return {'registered': True, 'email': email, 'role': target_role}

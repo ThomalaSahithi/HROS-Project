@@ -272,7 +272,6 @@ export default async function CandidateProfilePage({
                   );
                 };
 
-                const skills = Array.isArray(profile.skills) ? profile.skills : [];
                 const projects = Array.isArray(profile.projects) ? profile.projects : [];
 
                 const warnings = Array.isArray(candidate.resume_profile?.warnings)
@@ -423,7 +422,7 @@ export default async function CandidateProfilePage({
         </Section>
         <Section title="Upload Resume on Behalf of Candidate">
           <p className="mb-3 text-sm text-slate-600">
-            Select the candidate's application and upload their resume for processing and HR review.
+            Select the candidate&apos;s application and upload their resume for processing and HR review.
           </p>
           <HRResumeUpload
             applications={candidate.applications.map((application) => ({

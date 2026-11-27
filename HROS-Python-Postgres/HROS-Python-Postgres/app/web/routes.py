@@ -1,4 +1,5 @@
-from uuid import uuid4
+import json as _json
+from uuid import UUID, uuid4
 from fastapi import APIRouter, Request, Depends, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -12,6 +13,60 @@ from app.core.config import settings
 from app.services.notifications import get_unread_count
 router = APIRouter()
 templates = Jinja2Templates(directory='app/web/templates')
+
+
+def _parse_json(val, default=None):
+    if val is None:
+        return default
+    if isinstance(val, str):
+        try:
+            return _json.loads(val)
+        except Exception:
+            return default
+    return val
+
+
+def _safe_float(val, default=None):
+    if val is None or isinstance(val, bool):
+        return default
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def _require_uuid(value: str, label: str = 'Resource') -> str:
+    try:
+        return str(UUID(str(value)))
+    except Exception:
+        raise HTTPException(404, f'{label} not found')
+
+
+def _attach_interview_feedback(db: Session, interviews_list: list[dict]) -> list[dict]:
+    if not interviews_list:
+        return interviews_list
+    ids = [str(iv['id']) for iv in interviews_list if iv.get('id')]
+    if not ids:
+        return interviews_list
+    feedback_by_interview: dict[str, dict] = {}
+    try:
+        fb_rows = db.execute(text("""
+            SELECT interview_id, overall_rating, technical_score, communication_score,
+                   culture_fit_score, strengths, concerns, recommendation,
+                   detailed_notes, submitted_at
+            FROM interview_feedback
+            WHERE interview_id::text = ANY(:ids)
+            ORDER BY submitted_at DESC NULLS LAST
+        """), {'ids': ids}).mappings().all()
+        for fb in fb_rows:
+            iid = str(fb['interview_id'])
+            if iid not in feedback_by_interview:
+                feedback_by_interview[iid] = dict(fb)
+    except Exception:
+        feedback_by_interview = {}
+    for iv in interviews_list:
+        iv['feedback'] = feedback_by_interview.get(str(iv.get('id')))
+    return interviews_list
 
 
 def render(request, name, **ctx):
@@ -69,21 +124,57 @@ def login_post(
     db: Session = Depends(get_db),
 ):
     from app.services.captcha import generate as captcha_gen, validate as captcha_validate
-    # Validate captcha
     if not captcha_validate(captcha_token, captcha):
         new_token, new_text = captcha_gen()
         return render(request, 'login.html', error='Invalid captcha. Please try again.',
-                      captcha_token=new_token, captcha_text=new_text)
+                      captcha_token=new_token, captcha_text=new_text, role_hint=role_hint)
     user = authenticate(db, email, password)
     if not user:
         new_token, new_text = captcha_gen()
         return render(request, 'login.html', error='Email or password is incorrect.',
-                      captcha_token=new_token, captcha_text=new_text)
+                      captcha_token=new_token, captcha_text=new_text, role_hint=role_hint)
+
+    profile_row = db.execute(
+        text("SELECT role FROM user_profiles WHERE user_id = :uid AND is_active = true"),
+        {'uid': user['user_id']},
+    ).mappings().first()
+    actual_role = (profile_row['role'] if profile_row else 'candidate').lower()
+    is_hr_user = actual_role in {'admin', 'hr_manager', 'recruiter'}
+    hint = (role_hint or 'candidate').strip().lower()
+
+    if hint == 'admin' and not is_hr_user:
+        new_token, new_text = captcha_gen()
+        return render(
+            request,
+            'login.html',
+            error='This email belongs to a Candidate account. Switch to Candidate or register as Admin.',
+            captcha_token=new_token,
+            captcha_text=new_text,
+            role_hint='admin',
+        )
+    if hint == 'candidate' and is_hr_user:
+        new_token, new_text = captcha_gen()
+        return render(
+            request,
+            'login.html',
+            error='This email belongs to an Admin / HR account. Switch to the Admin tab to sign in.',
+            captcha_token=new_token,
+            captcha_text=new_text,
+            role_hint='candidate',
+        )
+
+    proto = (request.headers.get('x-forwarded-proto') or '').lower()
+    origin = (request.headers.get('origin') or '').lower()
+    is_https = 'https' in proto or origin.startswith('https://') or request.url.scheme == 'https'
+
     response = RedirectResponse('/dashboard', 303)
     response.set_cookie(
         'hros_access_token', user['token'],
-        httponly=True, secure=settings.environment == 'production',
-        samesite='lax', max_age=28800, path='/'
+        httponly=True,
+        secure=is_https or settings.environment == 'production',
+        samesite='none' if is_https else 'lax',
+        max_age=28800,
+        path='/',
     )
     return response
 
@@ -109,23 +200,37 @@ def register_post(
     email: str = Form(...),
     password: str = Form(...),
     phone: str = Form(...),
+    role: str = Form("candidate"),
+    department: str = Form(""),
     db: Session = Depends(get_db)
 ):
     from app.core.auth import hash_password
+    from app.services.captcha import generate as captcha_gen
     phone = phone.strip()
+    target_role = 'admin' if role.strip().lower() == 'admin' else 'candidate'
     if len(phone) < 7:
-        return render(request, 'register.html', error='Please enter a valid phone number.')
+        tok, txt = captcha_gen()
+        return render(request, 'register.html', error='Please enter a valid phone number.', captcha_token=tok, captcha_text=txt)
     if len(password) < 12:
-        return render(request, 'register.html', error='Password must contain at least 12 characters.')
+        tok, txt = captcha_gen()
+        return render(request, 'register.html', error='Password must contain at least 12 characters.', captcha_token=tok, captcha_text=txt)
     if db.execute(text('SELECT 1 FROM user_credentials WHERE lower(email)=lower(:e)'), {'e': email}).first():
-        return render(request, 'register.html', error='An account with this email already exists.')
+        tok, txt = captcha_gen()
+        return render(request, 'register.html', error='An account with this email already exists.', captcha_token=tok, captcha_text=txt)
     uid = uuid4()
     cid = uuid4()
-    db.execute(text("INSERT INTO user_profiles(user_id,role,hospital_id) VALUES(:uid,'candidate',NULL)"), {'uid': uid})
-    db.execute(text('INSERT INTO user_credentials(user_id,email,password_hash) VALUES(:uid,:email,:pw)'), {'uid': uid, 'email': email, 'pw': hash_password(password)})
-    db.execute(text('INSERT INTO candidates(id,user_id,full_name,email,phone) VALUES(:id,:uid,:name,:email,:phone)'), {'id': cid, 'uid': uid, 'name': full_name, 'email': email, 'phone': phone})
+    hid = None
+    if target_role == 'admin':
+        hid = db.execute(text("SELECT id FROM hospitals ORDER BY created_at ASC LIMIT 1")).scalar()
+        if not hid:
+            hid = uuid4()
+            db.execute(text("INSERT INTO hospitals(id,name) VALUES(:id,:name)"), {'id': hid, 'name': department.strip() or 'HROS General Hospital'})
+    db.execute(text("INSERT INTO user_profiles(user_id,role,hospital_id) VALUES(:uid,:role,:hid)"), {'uid': uid, 'role': target_role, 'hid': hid})
+    db.execute(text('INSERT INTO user_credentials(user_id,email,password_hash) VALUES(:uid,:email,:pw)'), {'uid': uid, 'email': email.strip().lower(), 'pw': hash_password(password)})
+    if target_role == 'candidate':
+        db.execute(text('INSERT INTO candidates(id,user_id,full_name,email,phone) VALUES(:id,:uid,:name,:email,:phone)'), {'id': cid, 'uid': uid, 'name': full_name.strip(), 'email': email.strip().lower(), 'phone': phone})
     db.commit()
-    return RedirectResponse('/login?registered=1', 303)
+    return RedirectResponse(f'/login?registered=1&role={target_role}', 303)
 
 
 # ---------------------------------------------------------------------------
@@ -189,12 +294,24 @@ def openings(request: Request, db: Session = Depends(get_db)):
     p = require_user(request, db)
     rows = db.execute(text("""
         SELECT id, title, department, description, qualifications,
-               experience_required, employment_type
+               experience_required, employment_type, salary_range
         FROM jobs
         WHERE status='published'
         ORDER BY created_at DESC LIMIT 100
     """)).mappings().all()
-    return render(request, 'openings.html', principal=p, jobs=rows)
+    applied_job_ids: set[str] = set()
+    if p.role == 'candidate':
+        try:
+            applied_rows = db.execute(text("""
+                SELECT a.job_id
+                FROM applications a
+                JOIN candidates c ON c.id = a.candidate_id
+                WHERE c.user_id = :uid
+            """), {'uid': p.user_id}).scalars().all()
+            applied_job_ids = {str(jid) for jid in applied_rows}
+        except Exception:
+            applied_job_ids = set()
+    return render(request, 'openings.html', principal=p, jobs=rows, applied_job_ids=applied_job_ids)
 
 
 @router.post('/openings/{job_id}/apply')
@@ -345,10 +462,11 @@ def vacancy_detail(vacancy_id: str, request: Request, db: Session = Depends(get_
     p = require_user(request, db)
     if not p.is_hr:
         raise HTTPException(403)
+    vacancy_id = _require_uuid(vacancy_id, 'Vacancy')
 
     job = db.execute(text("""
-        SELECT id, title, department, status, employment_type, description,
-               qualifications, experience_required, application_deadline,
+        SELECT id, title, department, status, employment_type, salary_range,
+               description, qualifications, experience_required, application_deadline,
                skills_required, remote_allowed, benefits, created_at, updated_at
         FROM jobs
         WHERE id=:id AND hospital_id=:hid
@@ -371,12 +489,18 @@ def vacancy_detail(vacancy_id: str, request: Request, db: Session = Depends(get_
     """), {'vid': vacancy_id}).mappings().first()
 
     # Latest requirement version
-    requirement = db.execute(text("""
+    requirement_row = db.execute(text("""
         SELECT id, version_no, status, criteria, approved_by, approved_at
         FROM job_requirement_versions
         WHERE vacancy_id=:vid AND hospital_id=:hid
         ORDER BY version_no DESC LIMIT 1
     """), {'vid': vacancy_id, 'hid': p.hospital_id}).mappings().first()
+    requirement = dict(requirement_row) if requirement_row else None
+    if requirement is not None:
+        crit = _parse_json(requirement.get('criteria'), [])
+        if isinstance(crit, dict):
+            crit = crit.get('requirements') or crit.get('criteria') or []
+        requirement['criteria'] = crit if isinstance(crit, list) else []
 
     # Recent applications with match scores
     applications = db.execute(text("""
@@ -397,8 +521,8 @@ def vacancy_detail(vacancy_id: str, request: Request, db: Session = Depends(get_
 
     return render(request, 'vacancy_detail.html', principal=p,
                   job=dict(job), pipeline=dict(pipeline),
-                  requirement=dict(requirement) if requirement else None,
-                  applications=applications)
+                  requirement=requirement,
+                  applications=[dict(a) for a in applications])
 
 
 # ---------------------------------------------------------------------------
@@ -459,6 +583,7 @@ def applications(request: Request, db: Session = Depends(get_db)):
 @router.get('/applications/{application_id}', response_class=HTMLResponse)
 def application_detail(application_id: str, request: Request, db: Session = Depends(get_db)):
     p = require_user(request, db)
+    application_id = _require_uuid(application_id, 'Application')
 
     # Access control
     row = db.execute(text("""
@@ -498,11 +623,11 @@ def application_detail(application_id: str, request: Request, db: Session = Depe
             ORDER BY processed_at DESC LIMIT 1
         """), {'rid': resume['id']}).mappings().first()
         if parsed and parsed['extracted_json']:
-            import json as _json
-            ej = parsed['extracted_json']
-            if isinstance(ej, str):
-                ej = _json.loads(ej)
-            profile = ej.get('profile', ej) if isinstance(ej, dict) else None
+            ej = _parse_json(parsed['extracted_json'], {})
+            if isinstance(ej, dict):
+                profile = ej.get('profile', ej)
+                if not isinstance(profile, dict):
+                    profile = ej
 
     # Candidate skills with verification status
     candidate_skills = db.execute(text("""
@@ -513,29 +638,41 @@ def application_detail(application_id: str, request: Request, db: Session = Depe
     """), {'cid': row['candidate_id']}).mappings().all()
 
     # Match score
-    match = db.execute(text("""
+    match_row = db.execute(text("""
         SELECT total_score, component_scores, gaps, warnings, created_at
         FROM candidate_job_matches
         WHERE application_id=:aid AND status='calculated'
         ORDER BY created_at DESC LIMIT 1
     """), {'aid': application_id}).mappings().first()
+    match = dict(match_row) if match_row else None
+    if match:
+        match['total_score'] = _safe_float(match.get('total_score'), 0.0)
+        match['component_scores'] = _parse_json(match.get('component_scores'), {}) or {}
+        match['gaps'] = _parse_json(match.get('gaps'), {}) or {}
+        match['warnings'] = _parse_json(match.get('warnings'), []) or []
 
     # Screening
-    screening = db.execute(text("""
+    screening_row = db.execute(text("""
         SELECT id, status, submitted_at, evaluation
         FROM candidate_screenings
         WHERE application_id=:aid
         ORDER BY submitted_at DESC NULLS LAST LIMIT 1
     """), {'aid': application_id}).mappings().first()
+    screening = dict(screening_row) if screening_row else None
+    if screening:
+        screening['evaluation'] = _parse_json(screening.get('evaluation'), {})
 
-    # Interviews
-    interviews = db.execute(text("""
+    # Interviews (plus submitted feedback for HR)
+    interview_rows = db.execute(text("""
         SELECT id, interview_round, scheduled_at, duration_minutes,
                interview_mode, meeting_link, location, interview_status
         FROM hros_interviews
         WHERE application_id=:aid
         ORDER BY scheduled_at ASC
     """), {'aid': application_id}).mappings().all()
+    interviews_list = [dict(iv) for iv in interview_rows]
+    if p.is_hr:
+        interviews_list = _attach_interview_feedback(db, interviews_list)
 
     # Timeline
     timeline = db.execute(text("""
@@ -551,10 +688,10 @@ def application_detail(application_id: str, request: Request, db: Session = Depe
         resume=dict(resume) if resume else None,
         profile=profile,
         candidate_skills=[dict(s) for s in candidate_skills],
-        match=dict(match) if match else None,
-        screening=dict(screening) if screening else None,
-        interviews=interviews,
-        timeline=timeline,
+        match=match,
+        screening=screening,
+        interviews=interviews_list,
+        timeline=[dict(t) for t in timeline],
     )
 
 
@@ -600,10 +737,11 @@ def candidate_detail(candidate_id: str, request: Request, db: Session = Depends(
     p = require_user(request, db)
     if not p.is_hr:
         raise HTTPException(403)
+    candidate_id = _require_uuid(candidate_id, 'Candidate')
 
-    cand = db.execute(text("""
+    cand_row = db.execute(text("""
         SELECT c.id, c.full_name, c.email, c.phone, c.qualifications,
-               c.experience_years, c.location, c.linkedin_url, c.summary, c.user_id
+               c.experience_years, c.user_id, to_jsonb(c) AS cand_json
         FROM candidates c
         JOIN applications a ON a.candidate_id=c.id
         JOIN jobs j ON j.id=a.job_id
@@ -611,19 +749,35 @@ def candidate_detail(candidate_id: str, request: Request, db: Session = Depends(
         LIMIT 1
     """), {'cid': candidate_id, 'hid': p.hospital_id}).mappings().first()
 
-    if not cand:
+    if not cand_row:
         raise HTTPException(404, 'Candidate not found or access denied')
 
+    cand_json = _parse_json(cand_row.get('cand_json'), {}) or {}
+    cand = {
+        'id': cand_row['id'],
+        'full_name': cand_row['full_name'],
+        'email': cand_row['email'],
+        'phone': cand_row['phone'],
+        'qualifications': cand_row['qualifications'],
+        'experience_years': cand_row['experience_years'],
+        'user_id': cand_row['user_id'],
+        'location': cand_json.get('location') if isinstance(cand_json, dict) else None,
+        'linkedin_url': cand_json.get('linkedin_url') if isinstance(cand_json, dict) else None,
+        'summary': cand_json.get('summary') if isinstance(cand_json, dict) else None,
+    }
+
     # Skills
-    skills = db.execute(text("""
-        SELECT skill_key, display_name, evidence, verification_status
-        FROM candidate_skills
-        WHERE candidate_id=:cid
-        ORDER BY display_name
-    """), {'cid': candidate_id}).mappings().all()
+    skills = [
+        dict(s) for s in db.execute(text("""
+            SELECT skill_key, display_name, evidence, verification_status
+            FROM candidate_skills
+            WHERE candidate_id=:cid
+            ORDER BY display_name
+        """), {'cid': candidate_id}).mappings().all()
+    ]
 
     # Applications for this hospital
-    apps = db.execute(text("""
+    app_rows = db.execute(text("""
         SELECT a.id, a.status, a.applied_at, j.title AS job_title, m.total_score AS match_score
         FROM applications a
         JOIN jobs j ON j.id=a.job_id
@@ -635,9 +789,14 @@ def candidate_detail(candidate_id: str, request: Request, db: Session = Depends(
         WHERE a.candidate_id=:cid AND j.hospital_id=:hid
         ORDER BY a.applied_at DESC
     """), {'cid': candidate_id, 'hid': p.hospital_id}).mappings().all()
+    apps = []
+    for a in app_rows:
+        ad = dict(a)
+        ad['match_score'] = _safe_float(ad.get('match_score'))
+        apps.append(ad)
 
     # Latest resume
-    resume = db.execute(text("""
+    resume_row = db.execute(text("""
         SELECT cr.id, cr.filename, cr.status, cr.uploaded_at,
                rp.extracted_json, rp.warnings AS parse_warnings
         FROM candidate_resumes cr
@@ -652,37 +811,54 @@ def candidate_detail(candidate_id: str, request: Request, db: Session = Depends(
         WHERE a.candidate_id=:cid AND j.hospital_id=:hid
         ORDER BY cr.uploaded_at DESC LIMIT 1
     """), {'cid': candidate_id, 'hid': p.hospital_id}).mappings().first()
+    resume = dict(resume_row) if resume_row else None
+    if resume:
+        ej = _parse_json(resume.get('extracted_json'), None)
+        resume['extracted_json'] = ej if isinstance(ej, dict) else None
+        pw = _parse_json(resume.get('parse_warnings'), [])
+        if isinstance(pw, str):
+            pw = [pw] if pw.strip() else []
+        resume['parse_warnings'] = pw if isinstance(pw, list) else []
 
-    # Upcoming interviews
-    interviews = db.execute(text("""
+    # Interviews with submitted feedback
+    interview_rows = db.execute(text("""
         SELECT i.id, i.interview_round, i.scheduled_at, i.interview_status,
-               j.title AS job_title
+               i.interview_mode, j.title AS job_title
         FROM hros_interviews i
         JOIN applications a ON a.id=i.application_id
         JOIN jobs j ON j.id=a.job_id
         WHERE a.candidate_id=:cid AND i.hospital_id=:hid
         ORDER BY i.scheduled_at DESC
-        LIMIT 5
+        LIMIT 10
     """), {'cid': candidate_id, 'hid': p.hospital_id}).mappings().all()
+    interviews_list = _attach_interview_feedback(db, [dict(iv) for iv in interview_rows])
+
     # Latest match for the most recent application
     match = None
     if apps:
         latest_app_id = apps[0]['id']
-        match = db.execute(text("""
+        match_row = db.execute(text("""
             SELECT total_score, component_scores, gaps, warnings, status
             FROM candidate_job_matches
             WHERE application_id=:aid AND status='calculated'
             ORDER BY created_at DESC LIMIT 1
         """), {'aid': latest_app_id}).mappings().first()
+        if match_row:
+            match = dict(match_row)
+            match['total_score'] = _safe_float(match.get('total_score'), 0.0)
+            match['component_scores'] = _parse_json(match.get('component_scores'), {}) or {}
+            match['gaps'] = _parse_json(match.get('gaps'), {}) or {}
+            mw = _parse_json(match.get('warnings'), [])
+            match['warnings'] = mw if isinstance(mw, list) else []
 
     return render(
         request, 'candidate_detail.html', principal=p,
-        candidate=dict(cand),
+        candidate=cand,
         skills=skills,
         applications=apps,
-        resume=dict(resume) if resume else None,
-        match=dict(match) if match else None,
-        interviews=interviews,
+        resume=resume,
+        match=match,
+        interviews=interviews_list,
     )
 
 
@@ -816,12 +992,12 @@ def interview_detail(interview_id: str, request: Request, db: Session = Depends(
 # ---------------------------------------------------------------------------
 
 @router.get('/screening', response_class=HTMLResponse)
-def screening_manage(request: Request, db: Session = Depends(get_db)):
+def screening_manage(request: Request, vacancy_id: str | None = None, db: Session = Depends(get_db)):
     p = require_user(request, db)
     if not p.is_hr:
         raise HTTPException(403)
 
-    templates_list = db.execute(text("""
+    templates_rows = db.execute(text("""
         SELECT st.id, st.status, j.title AS job_title,
                st.created_at, st.version_no, st.vacancy_id, st.questions,
                (SELECT count(*) FROM screening_questions sq WHERE sq.template_id=st.id) question_count,
@@ -833,6 +1009,47 @@ def screening_manage(request: Request, db: Session = Depends(get_db)):
         WHERE j.hospital_id=:hid
         ORDER BY st.created_at DESC
     """), {'hid': p.hospital_id}).mappings().all()
+
+    # Load candidate screening responses keyed by template_id
+    screenings_by_template: dict[str, list[dict]] = {}
+    try:
+        screening_rows = db.execute(text("""
+            SELECT cs.id, cs.template_id, cs.application_id, cs.status,
+                   cs.submitted_at, cs.evaluation, c.full_name AS candidate_name
+            FROM candidate_screenings cs
+            JOIN applications a ON a.id=cs.application_id
+            JOIN candidates c ON c.id=a.candidate_id
+            JOIN jobs j ON j.id=a.job_id
+            WHERE j.hospital_id=:hid
+            ORDER BY cs.submitted_at DESC NULLS LAST
+            LIMIT 100
+        """), {'hid': p.hospital_id}).mappings().all()
+        for sc in screening_rows:
+            sd = dict(sc)
+            ev = _parse_json(sd.get('evaluation'), {})
+            sd['score'] = _safe_float(ev.get('score')) if isinstance(ev, dict) else None
+            tid = str(sd['template_id'])
+            screenings_by_template.setdefault(tid, []).append(sd)
+    except Exception:
+        screenings_by_template = {}
+
+    templates_list = []
+    for t in templates_rows:
+        td = dict(t)
+        qs = _parse_json(td.get('questions'), [])
+        td['questions'] = qs if isinstance(qs, list) else []
+        td['screenings'] = screenings_by_template.get(str(td['id']), [])
+        templates_list.append(td)
+
+    vacancies = [
+        dict(v) for v in db.execute(text("""
+            SELECT id, title, department, status
+            FROM jobs
+            WHERE hospital_id=:hid
+            ORDER BY created_at DESC
+            LIMIT 200
+        """), {'hid': p.hospital_id}).mappings().all()
+    ]
 
     pending_screenings = db.execute(text("""
         SELECT cs.id, cs.status, cs.submitted_at,
@@ -850,7 +1067,9 @@ def screening_manage(request: Request, db: Session = Depends(get_db)):
     return render(
         request, 'screening_manage.html', principal=p,
         templates=templates_list,
-        pending_screenings=pending_screenings,
+        vacancies=vacancies,
+        vacancy_id=vacancy_id,
+        pending_screenings=[dict(ps) for ps in pending_screenings],
     )
 
 

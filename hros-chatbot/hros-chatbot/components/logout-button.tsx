@@ -1,30 +1,26 @@
-﻿"use client";
+"use client";
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { clearFallbackSessionToken } from "@/components/session-bridge";
 
 export function LogoutButton() {
   const [isLoading, setIsLoading] = useState(false);
 
   const logout = async () => {
     setIsLoading(true);
+    clearFallbackSessionToken();
 
     try {
-      const response = await fetch("/api/auth/logout", {
+      await fetch("/api/auth/logout", {
         method: "POST",
         credentials: "same-origin",
         cache: "no-store",
       });
-
-      if (!response.ok) {
-        throw new Error("Logout request failed.");
-      }
-
-      window.location.assign("/auth/login");
     } catch (error) {
-      console.error("HROS logout failed:", error);
-      setIsLoading(false);
-      alert("Logout failed. Please try again.");
+      console.error("HROS logout error:", error);
+    } finally {
+      window.location.assign("/auth/login");
     }
   };
 

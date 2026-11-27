@@ -7,18 +7,38 @@ import { X, ChevronLeft, ChevronRight } from "lucide-react";
 type InterviewStatus = "scheduled" | "completed" | "cancelled" | "no_show";
 type InterviewMode = "online" | "onsite" | "phone";
 
+type InterviewReminder = {
+  id: string;
+  reminder_type: "24h_before" | "1h_before";
+  scheduled_for: string;
+  status: "scheduled" | "sent" | "cancelled";
+  idempotency_key: string;
+};
+
+type InterviewHistoryItem = {
+  id: string;
+  event_type: string;
+  actor_name: string;
+  details: string;
+  scheduled_at: string;
+  created_at: string;
+};
+
 type Interview = {
   id: string;
   application_id: string;
   interview_round: string;
   scheduled_at: string;
   duration_minutes: number;
+  timezone?: string;
   interview_mode: InterviewMode;
   meeting_link: string | null;
   location: string | null;
   candidate_message: string | null;
   interview_status: InterviewStatus;
   created_at: string;
+  reminders?: InterviewReminder[];
+  history?: InterviewHistoryItem[];
 };
 
 type FormState = {
@@ -26,6 +46,7 @@ type FormState = {
   scheduledDate: string;
   scheduledTime: string;
   durationMinutes: string;
+  timezone: string;
   interviewMode: InterviewMode;
   meetingLink: string;
   location: string;
@@ -37,6 +58,7 @@ const emptyForm: FormState = {
   scheduledDate: "",
   scheduledTime: "",
   durationMinutes: "30",
+  timezone: "Asia/Kolkata",
   interviewMode: "phone",
   meetingLink: "",
   location: "",
@@ -166,6 +188,7 @@ export function InterviewScheduler({
       scheduledDate: localSchedule.scheduledDate ?? "",
       scheduledTime: localSchedule.scheduledTime ?? "",
       durationMinutes: String(interview.duration_minutes),
+      timezone: interview.timezone ?? "Asia/Kolkata",
       interviewMode: interview.interview_mode,
       meetingLink: interview.meeting_link ?? "",
       location: interview.location ?? "",
@@ -240,6 +263,7 @@ export function InterviewScheduler({
         interviewRound: form.interviewRound.trim(),
         scheduledAt: scheduledDate.toISOString(),
         durationMinutes: duration,
+        timezone: form.timezone,
         interviewMode: form.interviewMode,
         meetingLink: form.meetingLink.trim() || null,
         location: form.location.trim() || null,
@@ -310,7 +334,6 @@ export function InterviewScheduler({
     { length: 42 },
     (_, index) => new Date(calendarYear, calendarMonthIndex, index - firstWeekday + 1)
   );
-  const selectedCalendarDate = parseDateValue(form.scheduledDate);
   const monthFormatter = new Intl.DateTimeFormat("en-IN", {
     month: "long",
     year: "numeric",
@@ -405,7 +428,7 @@ export function InterviewScheduler({
                         <div>
                           <p className="font-semibold">{interview.interview_round}</p>
                           <p className="mt-1 text-sm text-slate-600">
-                            {formatInterviewDate(interview.scheduled_at)} - {interview.duration_minutes} minutes
+                            {formatInterviewDate(interview.scheduled_at)} - {interview.duration_minutes} minutes ({interview.timezone ?? "Asia/Kolkata"})
                           </p>
                           <p className="mt-1 text-sm text-slate-600">
                             {interview.interview_mode === "online"
@@ -429,6 +452,22 @@ export function InterviewScheduler({
                             <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">
                               Candidate instructions: {interview.candidate_message}
                             </p>
+                          )}
+                          {Array.isArray(interview.reminders) && interview.reminders.length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {interview.reminders.map((rem) => (
+                                <span
+                                  key={rem.id}
+                                  className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                                    rem.status === "cancelled"
+                                      ? "bg-slate-100 text-slate-500 line-through"
+                                      : "bg-indigo-50 text-indigo-700"
+                                  }`}
+                                >
+                                  {rem.reminder_type === "24h_before" ? "24h reminder" : "1h reminder"}: {rem.status}
+                                </span>
+                              ))}
+                            </div>
                           )}
                         </div>
                         <span
@@ -714,6 +753,21 @@ export function InterviewScheduler({
                     <option value="phone">Telephone</option>
                     <option value="online">Online</option>
                     <option value="onsite">Onsite</option>
+                  </select>
+                </label>
+
+                <label className="block text-sm font-medium text-slate-700">
+                  Timezone
+                  <select
+                    value={form.timezone}
+                    onChange={(event) => setField("timezone", event.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900"
+                  >
+                    <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
+                    <option value="UTC">UTC</option>
+                    <option value="America/New_York">America/New_York (EST/EDT)</option>
+                    <option value="Europe/London">Europe/London (GMT/BST)</option>
+                    <option value="Asia/Singapore">Asia/Singapore (SGT)</option>
                   </select>
                 </label>
               </div>

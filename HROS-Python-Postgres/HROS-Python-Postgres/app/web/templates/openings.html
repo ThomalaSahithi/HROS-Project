@@ -1,1 +1,45 @@
-{% extends 'base.html' %}{% block content %}{% if request.query_params.get('notice') == 'application_submitted' %}<div class="notice-success">Your application has been submitted successfully. You can track its progress under My applications.</div>{% elif request.query_params.get('notice') == 'already_applied' %}<div class="notice-info">You have already applied for this vacancy. You can track its status under My applications.</div>{% endif %}<header class="top"><div><p class="eyebrow">CAREER OPPORTUNITIES</p><h1>Open vacancies</h1><p class="muted">Browse published opportunities from HROS hospitals.</p></div></header>{% if jobs %}<section class="job-grid">{% for job in jobs %}<article class="panel"><span class="pill">{{ job.department or 'Hospital role' }}</span><h2>{{ job.title }}</h2><p class="muted">{{ job.employment_type or 'Employment type not specified' }} · {{ job.experience_required or 'Experience not specified' }}</p><p>{{ job.description or 'Contact the hospital HR team for further details.' }}</p><details><summary>Qualifications</summary><p>{{ job.qualifications or 'Not specified' }}</p></details><form method="post" action="/openings/{{ job.id }}/apply"><button class="primary">Apply for vacancy</button></form></article>{% endfor %}</section>{% else %}<section class="panel empty">There are no published vacancies at the moment.</section>{% endif %}{% endblock %}
+{% extends 'base.html' %}
+{% block content %}
+<header class="top">
+    <div>
+        <p class="eyebrow">CAREER OPPORTUNITIES</p>
+        <h1>Open vacancies</h1>
+        <p class="muted">Browse published opportunities from HROS hospitals.</p>
+    </div>
+</header>
+
+{% if jobs %}
+<section class="job-grid">
+    {% for job in jobs %}
+    <article class="panel" style="display:flex;flex-direction:column;gap:10px;">
+        <div>
+            <span class="pill">{{ job.department or 'Hospital role' }}</span>
+        </div>
+        <h2 style="margin:4px 0 0;">{{ job.title }}</h2>
+        <p class="muted">
+            {{ job.employment_type or 'Employment type not specified' }}
+            · {{ job.experience_required or 'Experience not specified' }}
+            {% if job.salary_range %} · {{ job.salary_range }}{% endif %}
+        </p>
+        <p style="font-size:13px;line-height:1.55;">{{ job.description or 'Contact the hospital HR team for further details.' }}</p>
+        <details>
+            <summary style="cursor:pointer;font-size:13px;font-weight:600;">Qualifications</summary>
+            <p class="muted" style="margin-top:6px;font-size:13px;">{{ job.qualifications or 'Not specified' }}</p>
+        </details>
+        <div style="margin-top:auto;padding-top:8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            {% if applied_job_ids is defined and (job.id|string) in applied_job_ids %}
+            <span class="badge badge-submitted">✓ Already Applied</span>
+            <a href="/applications" class="button button-ghost" style="font-size:12px;">Track Application</a>
+            {% else %}
+            <form method="post" action="/openings/{{ job.id }}/apply" style="margin:0;">
+                <button type="submit" class="primary">Apply for vacancy</button>
+            </form>
+            {% endif %}
+        </div>
+    </article>
+    {% endfor %}
+</section>
+{% else %}
+<section class="panel empty">There are no published vacancies at the moment.</section>
+{% endif %}
+{% endblock %}

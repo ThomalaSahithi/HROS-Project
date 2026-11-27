@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-4o-mini"
     # Google Gemini (primary LLM for chatbot)
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-3.8-flash"
+    gemini_model: str = "gemini-2.5-flash"
     # Chatbot behaviour
     chat_max_history_messages: int = 10
     chat_enable_suggestions: bool = True

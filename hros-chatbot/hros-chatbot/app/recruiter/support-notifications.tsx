@@ -256,7 +256,7 @@ export default function SupportNotifications() {
                 </p>
               ) : notifications.length === 0 ? (
                 <p className="px-4 py-8 text-center text-sm text-slate-500">
-                  You're all caught up. No notifications yet.
+                  You&apos;re all caught up. No notifications yet.
                 </p>
               ) : (
                 notifications.map((notification) => (

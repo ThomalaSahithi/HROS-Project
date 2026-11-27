@@ -115,7 +115,7 @@ export default async function CandidateDirectoryPage() {
           <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
             <div>
               <h1 className="text-3xl font-bold text-slate-900">Candidate Directory</h1>
-              <p className="mt-2 text-slate-600">Review candidates who have applied to your hospital's vacancies.</p>
+              <p className="mt-2 text-slate-600">Review candidates who have applied to your hospital&apos;s vacancies.</p>
               <p className="mt-1 text-sm text-slate-500">Signed in as {profile.fullName || profile.email || "HR user"}</p>
             </div>
             <Link href="/recruiter/applications" className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import DashboardLayout from "@/components/dashboard-layout";
+import VacancyRequirementsModal from "@/components/vacancy-requirements-modal";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type JobStatus = "draft" | "published" | "closed";
@@ -509,6 +510,7 @@ export default function RecruiterJobsPage() {
                     >
                       View Applicants & Rankings
                     </Link>
+                    <VacancyRequirementsModal vacancyId={job.id} vacancyTitle={job.title} />
                     <button type="button" onClick={() => openEditForm(job)} className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
                       Edit
                     </button>
