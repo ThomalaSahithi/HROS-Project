@@ -43,6 +43,7 @@ type ApiApplication = {
   screening_id?: string | null;
   screening_status?: string | null;
   screening_submitted_at?: string | null;
+  skills?: string[];
 };
 
 type ApplicationsResponse = {

@@ -22,6 +22,7 @@ export type BoardApplication = {
   interview_status?: string;
   has_human_decision?: boolean;
   screening_status?: string | null;
+  skills?: string[];
 };
 
 export type BoardRanking = {
@@ -104,6 +105,7 @@ export default function VacancyApplicantsBoard({
   const [notice, setNotice] = useState("");
 
   const [search, setSearch] = useState("");
+  const [skillFilter, setSkillFilter] = useState("");
   const [stageFilter, setStageFilter] = useState("all");
   const [scoreFilter, setScoreFilter] = useState("all");
   const [gapFilter, setGapFilter] = useState("all");
@@ -111,6 +113,8 @@ export default function VacancyApplicantsBoard({
   const [interviewFilter, setInterviewFilter] = useState("all");
   const [sortBy, setSortBy] = useState<"ranking" | "applied_desc" | "status">("ranking");
   const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
 
   const rankingsByApp = useMemo(() => {
     const map = new Map<string, BoardRanking>();
@@ -154,6 +158,7 @@ export default function VacancyApplicantsBoard({
 
   const filteredRows = useMemo(() => {
     const term = search.trim().toLowerCase();
+    const skillTerm = skillFilter.trim().toLowerCase();
 
     const rows = applications.filter((app) => {
       const ranking = rankingsByApp.get(app.id);
@@ -170,6 +175,19 @@ export default function VacancyApplicantsBoard({
         !(app.candidate_email ?? "").toLowerCase().includes(term)
       ) {
         return false;
+      }
+
+      if (skillTerm) {
+        const candidateSkills = [
+          ...(Array.isArray(app.skills) ? app.skills : []),
+          app.qualifications ?? "",
+          ...(Array.isArray(ranking?.gaps?.matched)
+            ? ranking.gaps.matched.map(itemLabel)
+            : []),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!candidateSkills.includes(skillTerm)) return false;
       }
 
       if (stageFilter !== "all" && app.status !== stageFilter) return false;
@@ -214,6 +232,7 @@ export default function VacancyApplicantsBoard({
     applications,
     rankingsByApp,
     search,
+    skillFilter,
     stageFilter,
     scoreFilter,
     gapFilter,
@@ -221,6 +240,13 @@ export default function VacancyApplicantsBoard({
     interviewFilter,
     sortBy,
   ]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedRows = useMemo(
+    () => filteredRows.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredRows, safePage]
+  );
 
   const comparisonItems = useMemo(
     () =>
@@ -269,20 +295,36 @@ export default function VacancyApplicantsBoard({
           </p>
         )}
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
           <label className="relative block xl:col-span-2">
             <Search size={15} className="absolute left-3 top-3 text-slate-400" />
             <input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search candidate name or email..."
               className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900"
             />
           </label>
+          <input
+            aria-label="Filter by skill"
+            value={skillFilter}
+            onChange={(e) => {
+              setSkillFilter(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Filter by skill (e.g. Python, FHIR)"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+          />
           <select
             aria-label="Filter by stage"
             value={stageFilter}
-            onChange={(e) => setStageFilter(e.target.value)}
+            onChange={(e) => {
+              setStageFilter(e.target.value);
+              setPage(1);
+            }}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800"
           >
             <option value="all">All Stages</option>
@@ -474,7 +516,7 @@ export default function VacancyApplicantsBoard({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredRows.map((app) => {
+                {paginatedRows.map((app) => {
                   const ranking = rankingsByApp.get(app.id);
                   const score = ranking?.ranking_score ?? ranking?.match_score ?? app.match_score ?? null;
                   const screeningStatus =
@@ -554,6 +596,29 @@ export default function VacancyApplicantsBoard({
                 })}
               </tbody>
             </table>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs text-slate-600">
+              <span>
+                Page {safePage} of {totalPages} · Showing {paginatedRows.length} of {filteredRows.length} matching applicants
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </section>

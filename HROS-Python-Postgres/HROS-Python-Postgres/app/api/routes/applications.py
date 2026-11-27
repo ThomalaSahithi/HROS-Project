@@ -100,7 +100,9 @@ def get_application(
     row = db.execute(text("""
         SELECT a.id, a.job_id, a.status, a.applied_at, a.updated_at,
                j.title AS job_title, j.department, j.hospital_id,
-               c.id AS candidate_id, c.full_name AS candidate_name, c.email AS candidate_email
+               c.id AS candidate_id, c.full_name AS candidate_name,
+               c.email AS candidate_email, c.phone AS candidate_phone,
+               c.qualifications, c.experience_years
         FROM applications a
         JOIN jobs j ON j.id = a.job_id
         JOIN candidates c ON c.id = a.candidate_id
@@ -110,46 +112,146 @@ def get_application(
     if not row:
         raise HTTPException(404, "Application not found")
 
-    # Latest resume status
     resume = db.execute(text("""
-        SELECT id, filename, status, uploaded_at
-        FROM candidate_resumes
-        WHERE application_id = :aid
-        ORDER BY uploaded_at DESC LIMIT 1
+        SELECT r.id, r.filename, r.status, r.uploaded_at, r.size_bytes,
+               r.mime_type, r.sha256 AS sha256_hash,
+               p.parser_version, p.warnings, p.extracted_json, p.processed_at
+        FROM candidate_resumes r
+        LEFT JOIN LATERAL (
+            SELECT parser_version, warnings, extracted_json, processed_at
+            FROM resume_parsing_results
+            WHERE resume_id = r.id
+            ORDER BY processed_at DESC
+            LIMIT 1
+        ) p ON true
+        WHERE r.application_id = :aid
+        ORDER BY r.uploaded_at DESC LIMIT 1
     """), {"aid": application_id}).mappings().first()
 
-    # Match score
+    resume_dict = dict(resume) if resume else None
+    extracted_json = resume_dict.get("extracted_json") if resume_dict else None
+    field_provenance = (
+        extracted_json.get("field_provenance", {})
+        if isinstance(extracted_json, dict)
+        else {}
+    )
+
     match = db.execute(text("""
-        SELECT total_score, component_scores, gaps, warnings
-        FROM candidate_job_matches
-        WHERE application_id = :aid AND status = 'calculated'
-        ORDER BY created_at DESC LIMIT 1
+        SELECT m.id, m.requirement_version_id, m.algorithm_version,
+               m.total_score, m.component_scores, m.gaps, m.warnings,
+               m.status, m.created_at AS calculated_at,
+               rv.version_no AS requirement_version_number
+        FROM candidate_job_matches m
+        LEFT JOIN job_requirement_versions rv ON rv.id = m.requirement_version_id
+        WHERE m.application_id = :aid
+        ORDER BY m.created_at DESC LIMIT 1
     """), {"aid": application_id}).mappings().first()
 
-    # Screening status
+    match_dict = None
+    if match:
+        match_dict = dict(match)
+        match_dict["stale"] = match_dict.get("status") == "stale"
+
+    approved_req = db.execute(text("""
+        SELECT id, version_no, approved_by, approved_at
+        FROM job_requirement_versions
+        WHERE vacancy_id = :vid AND status = 'approved'
+        ORDER BY version_no DESC LIMIT 1
+    """), {"vid": row["job_id"]}).mappings().first()
+
     screening = db.execute(text("""
-        SELECT id, status, submitted_at, evaluation
-        FROM candidate_screenings
-        WHERE application_id = :aid
-        ORDER BY submitted_at DESC NULLS LAST LIMIT 1
+        SELECT s.id, s.status, s.invited_at, s.submitted_at, s.evaluated_at,
+               s.answers, s.evaluation, t.questions
+        FROM candidate_screenings s
+        LEFT JOIN screening_templates t ON t.id = s.template_id
+        WHERE s.application_id = :aid
+        ORDER BY s.invited_at DESC NULLS LAST LIMIT 1
     """), {"aid": application_id}).mappings().first()
 
-    # Upcoming interview
+    screening_dict = dict(screening) if screening else None
+    if screening_dict and not principal.is_hr:
+        screening_dict["evaluation"] = None
+        screening_dict["evaluated_at"] = None
+
     interview = db.execute(text("""
         SELECT id, interview_round, scheduled_at, duration_minutes,
-               interview_mode, meeting_link, location, interview_status
+               interview_mode, meeting_link, location, candidate_message,
+               interview_status, updated_at
         FROM hros_interviews
         WHERE application_id = :aid
         ORDER BY scheduled_at DESC LIMIT 1
     """), {"aid": application_id}).mappings().first()
 
+    interview_reminders = []
+    interview_feedback = None
+    if interview:
+        rem_rows = db.execute(text("""
+            SELECT id, reminder_type, scheduled_at, status, sent_at
+            FROM interview_reminders
+            WHERE interview_id = :iid
+            ORDER BY scheduled_at ASC
+        """), {"iid": interview["id"]}).mappings().all()
+        interview_reminders = [dict(r) for r in rem_rows]
+
+        if principal.is_hr:
+            fb_row = db.execute(text("""
+                SELECT id, overall_rating, technical_score, communication_score,
+                       culture_fit_score, strengths, concerns, recommendation,
+                       detailed_notes, submitted_at
+                FROM interview_feedback
+                WHERE interview_id = :iid
+                ORDER BY submitted_at DESC NULLS LAST LIMIT 1
+            """), {"iid": interview["id"]}).mappings().first()
+            interview_feedback = dict(fb_row) if fb_row else None
+
+    audit_logs = []
+    human_decision = None
+    if principal.is_hr:
+        log_rows = db.execute(text("""
+            SELECT id, entity_type, action, before_state, after_state, reason, created_at, actor_user_id
+            FROM recruitment_audit_logs
+            WHERE hospital_id = :hid
+              AND (
+                  (entity_type = 'application' AND entity_id = :aid)
+                  OR (entity_type = 'interview' AND entity_id = :iid)
+                  OR (entity_type = 'screening' AND entity_id = :sid)
+              )
+            ORDER BY created_at DESC
+            LIMIT 30
+        """), {
+            "hid": row["hospital_id"],
+            "aid": application_id,
+            "iid": interview["id"] if interview else application_id,
+            "sid": screening["id"] if screening else application_id,
+        }).mappings().all()
+        audit_logs = [dict(r) for r in log_rows]
+        decision_log = next((l for l in audit_logs if l["action"] == "hr_decision"), None)
+        if decision_log:
+            after_s = decision_log.get("after_state") or {}
+            human_decision = {
+                "decision": after_s.get("decision") if isinstance(after_s, dict) else None,
+                "reason": decision_log.get("reason"),
+                "recorded_by": str(decision_log.get("actor_user_id")) if decision_log.get("actor_user_id") else None,
+                "recorded_at": decision_log.get("created_at"),
+            }
+
     return {
         **dict(row),
-        "resume": dict(resume) if resume else None,
-        "match_score": dict(match) if match else None,
-        "screening": dict(screening) if screening else None,
+        "resume": resume_dict,
+        "field_provenance": field_provenance if principal.is_hr else {},
+        "requirement_status": {
+            "has_approved_version": bool(approved_req),
+            "approved_version_number": approved_req["version_no"] if approved_req else None,
+        },
+        "match_score": match_dict if principal.is_hr else None,
+        "screening": screening_dict,
         "interview": dict(interview) if interview else None,
+        "interview_reminders": interview_reminders,
+        "interview_feedback": interview_feedback,
+        "human_decision": human_decision,
+        "audit_logs": audit_logs,
     }
+
 
 
 @router.patch("/applications/{application_id}")

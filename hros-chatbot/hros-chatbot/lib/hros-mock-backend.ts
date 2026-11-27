@@ -295,6 +295,38 @@ export interface MockConversation {
   }>;
 }
 
+export interface MockInterviewFeedback {
+  id: string;
+  interview_id: string;
+  application_id: string;
+  interviewer_name: string;
+  overall_rating: number;
+  technical_score: number | null;
+  communication_score: number | null;
+  job_readiness_score: number | null;
+  strengths: string | null;
+  concerns: string | null;
+  recommendation: string;
+  detailed_notes: string | null;
+  submitted_at: string;
+}
+
+export interface MockInterviewSlot {
+  id: string;
+  application_id: string;
+  interview_round: string;
+  scheduled_at: string;
+  duration_minutes: number;
+  timezone: string;
+  interview_mode: "online" | "onsite" | "phone";
+  meeting_link: string | null;
+  location: string | null;
+  candidate_message: string | null;
+  status: "available" | "booked" | "expired";
+  booked_interview_id: string | null;
+  created_at: string;
+}
+
 export interface MockStore {
   users: MockUser[];
   jobs: MockJob[];
@@ -306,6 +338,8 @@ export interface MockStore {
   interviews: MockInterview[];
   interviewReminders: MockInterviewReminder[];
   interviewHistory: MockInterviewHistoryEntry[];
+  interviewFeedback: MockInterviewFeedback[];
+  interviewSlots: MockInterviewSlot[];
   auditLogs: MockAuditLogEntry[];
   skillsByCandidate: Record<string, MockCandidateSkill[]>;
   hrNotes: MockHrNote[];
@@ -325,22 +359,39 @@ const SEED_IDS = {
   hrTeam2: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
   candidate1: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1",
   candidate2: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2",
+  candidateA: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3",
+  candidateB: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4",
+  candidateC: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb5",
   job1: "cccccccc-cccc-4ccc-8ccc-ccccccccccc1",
   job2: "cccccccc-cccc-4ccc-8ccc-ccccccccccc2",
   job3: "cccccccc-cccc-4ccc-8ccc-ccccccccccc3",
   job4: "cccccccc-cccc-4ccc-8ccc-ccccccccccc4",
+  job5: "cccccccc-cccc-4ccc-8ccc-ccccccccccc5",
   app1: "dddddddd-dddd-4ddd-8ddd-ddddddddddd1",
   app2: "dddddddd-dddd-4ddd-8ddd-ddddddddddd2",
+  appA: "dddddddd-dddd-4ddd-8ddd-ddddddddddd3",
+  appB: "dddddddd-dddd-4ddd-8ddd-ddddddddddd4",
+  appC: "dddddddd-dddd-4ddd-8ddd-ddddddddddd5",
   resume1: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1",
   resume2: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2",
+  resumeA: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee3",
+  resumeB: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee4",
+  resumeC: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5",
   template1: "ffffffff-ffff-4fff-8fff-fffffffffff1",
   template2: "ffffffff-ffff-4fff-8fff-fffffffffff2",
+  template5: "ffffffff-ffff-4fff-8fff-fffffffffff5",
   screening1: "12121212-1212-4121-8121-121212121212",
   screening2: "12121212-1212-4121-8121-121212121213",
+  screeningA: "12121212-1212-4121-8121-121212121214",
+  screeningB: "12121212-1212-4121-8121-121212121215",
   interview1: "23232323-2323-4232-8232-232323232323",
+  slot1: "78787878-7878-4787-8787-787878787801",
+  slot2: "78787878-7878-4787-8787-787878787802",
+  slot3: "78787878-7878-4787-8787-787878787803",
   req1: "67676767-6767-4676-8676-676767676761",
   req2: "67676767-6767-4676-8676-676767676762",
   req3: "67676767-6767-4676-8676-676767676763",
+  req5: "67676767-6767-4676-8676-676767676765",
   support1: "34343434-3434-4343-8343-343434343434",
   notif1: "45454545-4545-4454-8454-454545454545",
   conv1: "56565656-5656-4565-8565-565656565656",
@@ -418,6 +469,48 @@ function createSeedStore(): MockStore {
         summary: "ICU registered nurse skilled in ventilator management, hemodynamic monitoring, and sepsis protocols.",
         createdAt: daysAgo(30),
       },
+      {
+        id: SEED_IDS.candidateA,
+        email: "ananya.rao.demo@example.com",
+        password: "HrosCandidate123!",
+        fullName: "Ananya Rao (Demo Candidate A — Strong)",
+        phone: "+91 98333 11101",
+        role: "candidate",
+        qualifications: "M.Sc. Health Informatics, B.Tech Computer Science",
+        experienceYears: 5,
+        location: "Bengaluru, India",
+        linkedinUrl: "",
+        summary: "Clinical data engineer with 5 years building Python, PostgreSQL, HL7/FHIR ETL pipelines and Dockerized hospital analytics.",
+        createdAt: daysAgo(10),
+      },
+      {
+        id: SEED_IDS.candidateB,
+        email: "vikram.nair.demo@example.com",
+        password: "HrosCandidate123!",
+        fullName: "Vikram Nair (Demo Candidate B — Partial)",
+        phone: "+91 98333 11102",
+        role: "candidate",
+        qualifications: "B.Tech Information Technology",
+        experienceYears: 3.5,
+        location: "Chennai, India",
+        linkedinUrl: "",
+        summary: "Data engineer experienced in Python, SQL, PostgreSQL, and batch ETL workflows; transitioning into healthcare interoperability.",
+        createdAt: daysAgo(9),
+      },
+      {
+        id: SEED_IDS.candidateC,
+        email: "meera.joshi.demo@example.com",
+        password: "HrosCandidate123!",
+        fullName: "Meera Joshi (Demo Candidate C — Gap)",
+        phone: "+91 98333 11103",
+        role: "candidate",
+        qualifications: "B.Sc. Statistics",
+        experienceYears: 1.5,
+        location: "Pune, India",
+        linkedinUrl: "",
+        summary: "Junior reporting analyst focused on spreadsheet dashboards and hospital occupancy reports.",
+        createdAt: daysAgo(8),
+      },
     ],
     jobs: [
       {
@@ -475,6 +568,20 @@ function createSeedStore(): MockStore {
         status: "draft",
         application_deadline: dateOnlyAhead(45),
         created_at: daysAgo(5),
+      },
+      {
+        id: SEED_IDS.job5,
+        title: "Clinical Data Engineer",
+        department: "Health Informatics & Clinical Analytics",
+        description:
+          "Design and maintain secure hospital clinical data pipelines using Python, SQL, PostgreSQL, and HL7/FHIR standards for EHR interoperability and quality reporting.",
+        qualifications: "B.Tech / M.Sc. in Computer Science, Health Informatics, or equivalent.",
+        experience_required: "3+ years in clinical or healthcare data engineering",
+        employment_type: "Full-time",
+        salary_range: "₹12.0L - ₹18.0L per annum",
+        status: "published",
+        application_deadline: dateOnlyAhead(35),
+        created_at: daysAgo(10),
       },
     ],
     requirementVersions: [
@@ -543,6 +650,28 @@ function createSeedStore(): MockStore {
         approved_at: daysAgo(11),
         created_at: daysAgo(12),
         updated_at: daysAgo(11),
+      },
+      {
+        id: SEED_IDS.req5,
+        vacancy_id: SEED_IDS.job5,
+        version_number: 1,
+        status: "approved",
+        mandatory_skills: ["Python", "SQL", "PostgreSQL", "FHIR"],
+        preferred_skills: ["HL7", "ETL", "Docker"],
+        min_experience_years: 3,
+        qualifications: ["B.Tech", "M.Sc. Health Informatics"],
+        certifications: ["HIPAA Compliance"],
+        weights: {
+          mandatory_skills: 45,
+          preferred_skills: 15,
+          experience: 20,
+          qualifications: 10,
+          certifications: 10,
+        },
+        approved_by: "Ananya Sharma",
+        approved_at: daysAgo(9),
+        created_at: daysAgo(10),
+        updated_at: daysAgo(9),
       },
     ],
     applications: [
@@ -664,6 +793,190 @@ function createSeedStore(): MockStore {
           },
         },
       },
+      {
+        id: SEED_IDS.appA,
+        job_id: SEED_IDS.job5,
+        candidate_id: SEED_IDS.candidateA,
+        status: "shortlisted",
+        applied_at: daysAgo(8),
+        updated_at: daysAgo(2),
+        match_score: 94,
+        match_stale: false,
+        requirement_version_id: SEED_IDS.req5,
+        algorithm_version: "hros-deterministic-matcher-v2.1",
+        match_calculated_at: daysAgo(6),
+        component_scores: {
+          requirements_covered: 7,
+          requirements_earned_weight: 94,
+          requirements_total_weight: 100,
+          qualifications: 100,
+          experience: 100,
+          clinical_skills: 92,
+        },
+        gaps: {
+          matched: [
+            { requirement: "Python", type: "mandatory", weight: 11.25, match_type: "exact", reason: "HR-verified from clinical pipeline work" },
+            { requirement: "SQL", type: "mandatory", weight: 11.25, match_type: "exact", reason: "Verified in EHR warehouse projects" },
+            { requirement: "PostgreSQL", type: "mandatory", weight: 11.25, match_type: "exact", reason: "Exact skill match with pgvector/Postgres evidence" },
+            { requirement: "FHIR", type: "mandatory", weight: 11.25, match_type: "exact", reason: "Built HL7 FHIR R4 patient data ingestion service" },
+            { requirement: "3+ years experience", type: "experience", weight: 20, match_type: "exact", reason: "5 years relevant clinical data engineering" },
+            { requirement: "HL7, ETL, Docker", type: "preferred", weight: 15, match_type: "exact", reason: "All preferred skills evidenced" },
+          ],
+          missing_mandatory: [],
+          partial_or_unknown: [
+            { requirement: "HIPAA Compliance certification", type: "certification", weight: 10, reason: "Experience noted, certificate number not yet verified" },
+          ],
+        },
+        warnings: [],
+        field_provenance: {
+          qualifications: {
+            value: "M.Sc. Health Informatics, B.Tech Computer Science",
+            source: "hr_verified",
+            original_extracted: "M.Sc. Health Informatics, B.Tech Computer Science",
+            verified_by: "Ananya Sharma",
+            verified_at: daysAgo(5),
+          },
+          experience_years: {
+            value: 5,
+            source: "hr_verified",
+            original_extracted: 5,
+            verified_by: "Ananya Sharma",
+            verified_at: daysAgo(5),
+          },
+          skills: {
+            value: ["Python", "SQL", "PostgreSQL", "FHIR", "HL7", "ETL", "Docker"],
+            source: "hr_verified",
+            original_extracted: ["Python", "SQL", "PostgreSQL", "FHIR", "HL7", "ETL", "Docker"],
+            verified_by: "Ananya Sharma",
+            verified_at: daysAgo(5),
+          },
+          certifications: {
+            value: ["HL7 FHIR Fundamentals"],
+            source: "ai_extracted",
+            original_extracted: ["HL7 FHIR Fundamentals"],
+          },
+        },
+      },
+      {
+        id: SEED_IDS.appB,
+        job_id: SEED_IDS.job5,
+        candidate_id: SEED_IDS.candidateB,
+        status: "under_review",
+        applied_at: daysAgo(7),
+        updated_at: daysAgo(3),
+        match_score: 71,
+        match_stale: false,
+        requirement_version_id: SEED_IDS.req5,
+        algorithm_version: "hros-deterministic-matcher-v2.1",
+        match_calculated_at: daysAgo(5),
+        component_scores: {
+          requirements_covered: 5,
+          requirements_earned_weight: 71,
+          requirements_total_weight: 100,
+          qualifications: 85,
+          experience: 90,
+          clinical_skills: 62,
+        },
+        gaps: {
+          matched: [
+            { requirement: "Python", type: "mandatory", weight: 11.25, match_type: "exact", reason: "Evidenced in ETL pipeline engineering" },
+            { requirement: "SQL", type: "mandatory", weight: 11.25, match_type: "exact", reason: "Evidenced across warehouse schemas" },
+            { requirement: "PostgreSQL", type: "mandatory", weight: 11.25, match_type: "alias", reason: "Matched via Postgres alias" },
+            { requirement: "3+ years experience", type: "experience", weight: 20, match_type: "exact", reason: "3.5 years data engineering experience" },
+          ],
+          missing_mandatory: [
+            { requirement: "FHIR", type: "mandatory", weight: 11.25, reason: "No FHIR interoperability evidence found in resume (review before deciding)" },
+          ],
+          partial_or_unknown: [
+            { requirement: "HL7", type: "preferred", weight: 5, reason: "Not mentioned in resume" },
+            { requirement: "HIPAA Compliance", type: "certification", weight: 10, reason: "No certification evidence extracted" },
+          ],
+        },
+        warnings: ["Screening is still in progress — marked Pending (not scored zero)."],
+        field_provenance: {
+          qualifications: {
+            value: "B.Tech Information Technology",
+            source: "ai_extracted",
+            original_extracted: "B.Tech Information Technology",
+          },
+          experience_years: {
+            value: 3.5,
+            source: "ai_extracted",
+            original_extracted: 3.5,
+          },
+          skills: {
+            value: ["Python", "SQL", "PostgreSQL", "ETL"],
+            source: "ai_extracted",
+            original_extracted: ["Python", "SQL", "PostgreSQL", "ETL"],
+          },
+          certifications: {
+            value: [],
+            source: "ai_extracted",
+            original_extracted: [],
+          },
+        },
+      },
+      {
+        id: SEED_IDS.appC,
+        job_id: SEED_IDS.job5,
+        candidate_id: SEED_IDS.candidateC,
+        status: "submitted",
+        applied_at: daysAgo(6),
+        updated_at: daysAgo(6),
+        match_score: 26,
+        match_stale: false,
+        requirement_version_id: SEED_IDS.req5,
+        algorithm_version: "hros-deterministic-matcher-v2.1",
+        match_calculated_at: daysAgo(5),
+        component_scores: {
+          requirements_covered: 1,
+          requirements_earned_weight: 26,
+          requirements_total_weight: 100,
+          qualifications: 50,
+          experience: 40,
+          clinical_skills: 10,
+        },
+        gaps: {
+          matched: [
+            { requirement: "Data Reporting / Statistics", type: "qualification", weight: 10, match_type: "approximate", reason: "B.Sc. Statistics degree detected" },
+          ],
+          missing_mandatory: [
+            { requirement: "Python", type: "mandatory", weight: 11.25, reason: "No Python evidence extracted from resume" },
+            { requirement: "SQL", type: "mandatory", weight: 11.25, reason: "No SQL evidence extracted from resume" },
+            { requirement: "PostgreSQL", type: "mandatory", weight: 11.25, reason: "No PostgreSQL evidence extracted" },
+            { requirement: "FHIR", type: "mandatory", weight: 11.25, reason: "No FHIR evidence extracted" },
+          ],
+          partial_or_unknown: [
+            { requirement: "3+ years experience", type: "experience", weight: 20, reason: "1.5 years extracted (below 3-year target)" },
+          ],
+        },
+        warnings: [
+          "Scanned/short resume layout detected — verify whether additional technical projects exist before making an HR decision.",
+          "Missing mandatory criteria are flagged for HR review only; candidate is NOT auto-rejected.",
+        ],
+        field_provenance: {
+          qualifications: {
+            value: "B.Sc. Statistics",
+            source: "ai_extracted",
+            original_extracted: "B.Sc. Statistics",
+          },
+          experience_years: {
+            value: 1.5,
+            source: "ai_extracted",
+            original_extracted: 1.5,
+          },
+          skills: {
+            value: ["Excel", "Power BI", "Hospital Reporting"],
+            source: "ai_extracted",
+            original_extracted: ["Excel", "Power BI", "Hospital Reporting"],
+          },
+          certifications: {
+            value: [],
+            source: "ai_extracted",
+            original_extracted: [],
+          },
+        },
+      },
     ],
     resumes: [
       {
@@ -743,6 +1056,121 @@ function createSeedStore(): MockStore {
         },
         warnings: ["Confirm state nursing council registration renewal date during HR review."],
       },
+      {
+        id: SEED_IDS.resumeA,
+        application_id: SEED_IDS.appA,
+        filename: "Ananya_Rao_Clinical_Data_Engineer_CV.pdf",
+        status: "parsed",
+        size_bytes: 286400,
+        mime_type: "application/pdf",
+        sha256_hash: "a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0",
+        parser_version: "hros-parser-v1.2",
+        extraction_method: "pdf_text_stream_v2",
+        duplicate_of: null,
+        uploaded_at: daysAgo(8),
+        processed_at: daysAgo(8),
+        extracted_json: {
+          profile: {
+            email: "ananya.rao.demo@example.com",
+            phone: "+91 98333 11101",
+            qualifications: "M.Sc. Health Informatics, B.Tech Computer Science",
+            experience_years: 5,
+            education: [
+              { degree: "M.Sc.", field: "Health Informatics", institution: "IIIT Bangalore", year: "2020" },
+              { degree: "B.Tech", field: "Computer Science", institution: "PES University", year: "2018" },
+            ],
+            experience: [
+              {
+                title: "Senior Clinical Data Engineer",
+                company: "Narayana Health Digital",
+                start_date: "2021",
+                end_date: "Present",
+                description: "Architected Python + PostgreSQL ETL pipelines ingesting HL7 v2 and FHIR R4 clinical records in Dockerized services.",
+              },
+            ],
+            skills: ["Python", "SQL", "PostgreSQL", "FHIR", "HL7", "ETL", "Docker"],
+            certifications: [{ value: "HL7 FHIR Fundamentals" }],
+            projects: ["Hospital-Wide FHIR R4 Interoperability Lake"],
+          },
+        },
+        warnings: [],
+      },
+      {
+        id: SEED_IDS.resumeB,
+        application_id: SEED_IDS.appB,
+        filename: "Vikram_Nair_Data_Engineer_CV.docx",
+        status: "parsed",
+        size_bytes: 164200,
+        mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        sha256_hash: "b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef01a",
+        parser_version: "hros-parser-v1.2",
+        extraction_method: "docx_xml_v1",
+        duplicate_of: null,
+        uploaded_at: daysAgo(7),
+        processed_at: daysAgo(7),
+        extracted_json: {
+          profile: {
+            email: "vikram.nair.demo@example.com",
+            phone: "+91 98333 11102",
+            qualifications: "B.Tech Information Technology",
+            experience_years: 3.5,
+            education: [
+              { degree: "B.Tech", field: "Information Technology", institution: "Anna University", year: "2021" },
+            ],
+            experience: [
+              {
+                title: "Data Engineer",
+                company: "FinEdge Analytics",
+                start_date: "2022",
+                end_date: "Present",
+                description: "Built Python and Postgres SQL ETL jobs processing 40M rows/day.",
+              },
+            ],
+            skills: ["Python", "SQL", "PostgreSQL", "ETL"],
+            certifications: [],
+            projects: ["Automated Data Quality Validation Suite"],
+          },
+        },
+        warnings: ["No explicit FHIR or HL7 healthcare standard references detected."],
+      },
+      {
+        id: SEED_IDS.resumeC,
+        application_id: SEED_IDS.appC,
+        filename: "Meera_Joshi_Analyst_Scan.pdf",
+        status: "parsed",
+        size_bytes: 512000,
+        mime_type: "application/pdf",
+        sha256_hash: "c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef01ab2",
+        parser_version: "hros-parser-v1.2",
+        extraction_method: "ocr_fallback_tesseract",
+        duplicate_of: null,
+        uploaded_at: daysAgo(6),
+        processed_at: daysAgo(6),
+        extracted_json: {
+          profile: {
+            email: "meera.joshi.demo@example.com",
+            phone: "+91 98333 11103",
+            qualifications: "B.Sc. Statistics",
+            experience_years: 1.5,
+            education: [
+              { degree: "B.Sc.", field: "Statistics", institution: "Pune University", year: "2023" },
+            ],
+            experience: [
+              {
+                title: "Junior Reporting Analyst",
+                company: "CareMetrics Clinic",
+                start_date: "2024",
+                end_date: "Present",
+                description: "Prepared Excel and Power BI operational bed-occupancy dashboards.",
+              },
+            ],
+            skills: ["Excel", "Power BI", "Hospital Reporting"],
+            certifications: [],
+            projects: [],
+          },
+        },
+        warnings: ["OCR fallback used on scanned PDF; verify extracted technical skills manually."],
+      },
     ],
     templates: [
       {
@@ -804,6 +1232,36 @@ function createSeedStore(): MockStore {
         ],
         rubric: { passing_score: 70 },
         created_at: daysAgo(14),
+      },
+      {
+        id: SEED_IDS.template5,
+        vacancy_id: SEED_IDS.job5,
+        status: "published",
+        questions: [
+          {
+            id: "fhir_pipeline",
+            text: "Describe how you validate data quality and schema evolution in a Python/PostgreSQL clinical ETL pipeline.",
+            answer_type: "long_text",
+            required: true,
+            max_score: 10,
+          },
+          {
+            id: "fhir_experience",
+            text: "Have you worked directly with HL7 v2 or FHIR R4 resources in a production healthcare environment?",
+            answer_type: "yes_no",
+            required: true,
+            max_score: 5,
+          },
+          {
+            id: "postgres_years",
+            text: "How many years of hands-on PostgreSQL schema design and query optimization experience do you have?",
+            answer_type: "numeric",
+            required: true,
+            max_score: 5,
+          },
+        ],
+        rubric: { passing_score: 70 },
+        created_at: daysAgo(9),
       },
     ],
     screenings: [
@@ -916,6 +1374,91 @@ function createSeedStore(): MockStore {
         },
         hr_override: null,
       },
+      {
+        id: SEED_IDS.screeningA,
+        application_id: SEED_IDS.appA,
+        template_id: SEED_IDS.template5,
+        status: "completed",
+        invited_at: daysAgo(7),
+        submitted_at: daysAgo(5),
+        questions: [
+          {
+            id: "fhir_pipeline",
+            text: "Describe how you validate data quality and schema evolution in a Python/PostgreSQL clinical ETL pipeline.",
+            answer_type: "long_text",
+            required: true,
+            max_score: 10,
+          },
+          {
+            id: "fhir_experience",
+            text: "Have you worked directly with HL7 v2 or FHIR R4 resources in a production healthcare environment?",
+            answer_type: "yes_no",
+            required: true,
+            max_score: 5,
+          },
+          {
+            id: "postgres_years",
+            text: "How many years of hands-on PostgreSQL schema design and query optimization experience do you have?",
+            answer_type: "numeric",
+            required: true,
+            max_score: 5,
+          },
+        ],
+        answers: {
+          fhir_pipeline:
+            "We enforce Pydantic + Great Expectations schema checks at ingestion, version Alembic migrations for PostgreSQL, quarantine malformed FHIR bundles with dead-letter auditing, and run reconciliation row counts against EHR source extracts.",
+          fhir_experience: "yes",
+          postgres_years: "5",
+        },
+        evaluation: {
+          status: "completed",
+          score: 92,
+          overall_score: 92,
+          summary: "Strong clinical ETL governance, versioned PostgreSQL schema discipline, and verified FHIR R4 production experience.",
+          question_scores: [
+            { question_id: "fhir_pipeline", score: 9, max_score: 10, rationale: "Covers schema validation, quarantine, and reconciliation controls." },
+            { question_id: "fhir_experience", score: 5, max_score: 5, rationale: "Confirmed production HL7/FHIR experience." },
+            { question_id: "postgres_years", score: 5, max_score: 5, rationale: "5 years exceeds minimum requirement." },
+          ],
+        },
+        hr_override: null,
+      },
+      {
+        id: SEED_IDS.screeningB,
+        application_id: SEED_IDS.appB,
+        template_id: SEED_IDS.template5,
+        status: "in_progress",
+        invited_at: daysAgo(5),
+        submitted_at: null,
+        questions: [
+          {
+            id: "fhir_pipeline",
+            text: "Describe how you validate data quality and schema evolution in a Python/PostgreSQL clinical ETL pipeline.",
+            answer_type: "long_text",
+            required: true,
+            max_score: 10,
+          },
+          {
+            id: "fhir_experience",
+            text: "Have you worked directly with HL7 v2 or FHIR R4 resources in a production healthcare environment?",
+            answer_type: "yes_no",
+            required: true,
+            max_score: 5,
+          },
+          {
+            id: "postgres_years",
+            text: "How many years of hands-on PostgreSQL schema design and query optimization experience do you have?",
+            answer_type: "numeric",
+            required: true,
+            max_score: 5,
+          },
+        ],
+        answers: {
+          postgres_years: "3.5",
+        },
+        evaluation: null,
+        hr_override: null,
+      },
     ],
     interviews: [
       {
@@ -965,6 +1508,70 @@ function createSeedStore(): MockStore {
         details: "Scheduled Clinical Panel Round 1 (Online, 45 mins).",
         scheduled_at: daysAhead(3),
         created_at: daysAgo(2),
+      },
+    ],
+    interviewFeedback: [
+      {
+        id: crypto.randomUUID(),
+        interview_id: SEED_IDS.interview1,
+        application_id: SEED_IDS.app1,
+        interviewer_name: "Ananya Sharma",
+        overall_rating: 5,
+        technical_score: 9,
+        communication_score: 9,
+        job_readiness_score: 9,
+        strengths: "Calm triage reasoning, strong ACLS & acute resuscitation protocol recall, clear multidisciplinary handoff structure.",
+        concerns: "Verify ATLS renewal timeline prior to final offer.",
+        recommendation: "hire",
+        detailed_notes: "Recommended for final medical director sign-off.",
+        submitted_at: daysAgo(1),
+      },
+    ],
+    interviewSlots: [
+      {
+        id: SEED_IDS.slot1,
+        application_id: SEED_IDS.app1,
+        interview_round: "Medical Director Follow-Up Round",
+        scheduled_at: daysAhead(5),
+        duration_minutes: 30,
+        timezone: "Asia/Kolkata",
+        interview_mode: "online",
+        meeting_link: "https://meet.example.com/hros-director-slot-1",
+        location: null,
+        candidate_message: "Please select the slot that works best for your follow-up discussion with our Medical Director.",
+        status: "available",
+        booked_interview_id: null,
+        created_at: daysAgo(1),
+      },
+      {
+        id: SEED_IDS.slot2,
+        application_id: SEED_IDS.app1,
+        interview_round: "Medical Director Follow-Up Round",
+        scheduled_at: daysAhead(6),
+        duration_minutes: 30,
+        timezone: "Asia/Kolkata",
+        interview_mode: "online",
+        meeting_link: "https://meet.example.com/hros-director-slot-2",
+        location: null,
+        candidate_message: "Please select the slot that works best for your follow-up discussion with our Medical Director.",
+        status: "available",
+        booked_interview_id: null,
+        created_at: daysAgo(1),
+      },
+      {
+        id: SEED_IDS.slot3,
+        application_id: SEED_IDS.appA,
+        interview_round: "Clinical Data Architecture Panel",
+        scheduled_at: daysAhead(4),
+        duration_minutes: 45,
+        timezone: "Asia/Kolkata",
+        interview_mode: "online",
+        meeting_link: "https://meet.example.com/hros-cde-panel-1",
+        location: null,
+        candidate_message: "Technical walkthrough of FHIR/PostgreSQL clinical ETL design.",
+        status: "available",
+        booked_interview_id: null,
+        created_at: daysAgo(1),
       },
     ],
     auditLogs: [
@@ -2504,6 +3111,18 @@ export async function handleMockApiRequest(
           screening_status: screening?.status ?? null,
           screening_invited_at: screening?.invited_at ?? null,
           screening_submitted_at: screening?.submitted_at ?? null,
+          skills: Array.from(
+            new Set([
+              ...(store.skillsByCandidate[app.candidate_id] ?? []).map((s) => s.display_name),
+              ...(() => {
+                const profile = resume?.extracted_json?.profile as { skills?: unknown } | undefined;
+                return Array.isArray(profile?.skills) ? (profile.skills as string[]) : [];
+              })(),
+              ...(Array.isArray(app.field_provenance?.skills?.value)
+                ? (app.field_provenance.skills.value as string[])
+                : []),
+            ])
+          ),
         };
       });
       return json({ data, total: data.length, page: 1, per_page: 100 });
@@ -3059,6 +3678,10 @@ export async function handleMockApiRequest(
           : null,
         interview_reminders: reminders,
         interview_history: interviewHistory,
+        interview_feedback: interview
+          ? (store.interviewFeedback.find((f) => f.interview_id === interview.id) ?? null)
+          : null,
+        interview_slots: store.interviewSlots.filter((s) => s.application_id === app.id),
         audit_logs: auditLogs,
       });
     }
@@ -3569,14 +4192,228 @@ export async function handleMockApiRequest(
       created_at: nowIso,
     });
 
-    return json({
-      success: true,
-      interview: {
-        ...interview,
-        reminders,
-        history: store.interviewHistory.filter((h) => h.interview_id === interview.id),
-      },
+      return json({
+        success: true,
+        interview: {
+          ...interview,
+          reminders,
+          history: store.interviewHistory.filter((h) => h.interview_id === interview.id),
+        },
+      });
+    }
+
+  // /interviews/slots & /interviews/slots/:slotId/book
+  if (pathname === "/interviews/slots") {
+    if (method === "GET") {
+      const appFilter = url.searchParams.get("application_id");
+      const list = store.interviewSlots
+        .filter((s) => {
+          const app = store.applications.find((a) => a.id === s.application_id);
+          if (!app) return false;
+          if (!isHrRole(user.role) && app.candidate_id !== user.id) return false;
+          if (appFilter && s.application_id !== appFilter) return false;
+          return true;
+        })
+        .map((s) => {
+          const app = store.applications.find((a) => a.id === s.application_id);
+          const job = store.jobs.find((j) => j.id === app?.job_id);
+          const cand = store.users.find((u) => u.id === app?.candidate_id);
+          return {
+            ...s,
+            job_title: job?.title ?? "Hospital Vacancy",
+            department: job?.department ?? null,
+            candidate_name: cand?.fullName ?? "Candidate",
+          };
+        });
+      return json({ slots: list });
+    }
+
+    if (method === "POST") {
+      if (!isHrRole(user.role)) return json({ detail: "HR role required." }, 403);
+      const applicationId = String(body.application_id ?? "");
+      const app = store.applications.find((a) => a.id === applicationId);
+      if (!app) return json({ detail: "Application not found." }, 404);
+      const rawSlots = Array.isArray(body.slots) ? (body.slots as Array<Record<string, unknown>>) : [];
+      if (rawSlots.length === 0) {
+        return json({ detail: "Provide at least one interview slot." }, 422);
+      }
+      const nowIso = new Date().toISOString();
+      const created: MockInterviewSlot[] = [];
+      for (const item of rawSlots) {
+        const scheduledAt = String(item.scheduled_at ?? "");
+        const parsedTime = Date.parse(scheduledAt);
+        if (Number.isNaN(parsedTime) || parsedTime <= Date.now()) {
+          return json({ detail: "All proposed slots must be in the future." }, 422);
+        }
+        const mode = (item.interview_mode as MockInterviewSlot["interview_mode"]) ?? "online";
+        const link = typeof item.meeting_link === "string" ? item.meeting_link.trim() : null;
+        const location = typeof item.location === "string" ? item.location.trim() : null;
+        if (mode === "online" && (!link || !link.toLowerCase().startsWith("https://"))) {
+          return json({ detail: "Online interview slots require an HTTPS meeting link." }, 422);
+        }
+        if (mode === "onsite" && !location) {
+          return json({ detail: "Onsite interview slots require a location." }, 422);
+        }
+        const slot: MockInterviewSlot = {
+          id: crypto.randomUUID(),
+          application_id: applicationId,
+          interview_round: String(item.interview_round ?? "Technical & Clinical Interview"),
+          scheduled_at: new Date(parsedTime).toISOString(),
+          duration_minutes: Number(item.duration_minutes ?? 45),
+          timezone: typeof item.timezone === "string" && item.timezone.trim() ? item.timezone.trim() : "Asia/Kolkata",
+          interview_mode: mode,
+          meeting_link: link,
+          location,
+          candidate_message: typeof item.candidate_message === "string" ? item.candidate_message.trim() : null,
+          status: "available",
+          booked_interview_id: null,
+          created_at: nowIso,
+        };
+        store.interviewSlots.unshift(slot);
+        created.push(slot);
+      }
+      store.auditLogs.unshift({
+        id: crypto.randomUUID(),
+        entity_type: "interview",
+        entity_id: applicationId,
+        application_id: applicationId,
+        action: "interview_slots_proposed",
+        actor_name: user.fullName,
+        actor_role: user.role,
+        reason: `Proposed ${created.length} interview slot(s) for candidate selection.`,
+        after_state: { slot_count: created.length },
+        created_at: nowIso,
+      });
+      return json({ success: true, slots: created }, 201);
+    }
+  }
+
+  const slotBookMatch = pathname.match(/^\/interviews\/slots\/([^/]+)\/book$/);
+  if (slotBookMatch && method === "POST") {
+    const slot = store.interviewSlots.find((s) => s.id === slotBookMatch[1]);
+    if (!slot) return json({ detail: "Proposed slot not found." }, 404);
+    const app = store.applications.find((a) => a.id === slot.application_id);
+    if (!app) return json({ detail: "Application not found." }, 404);
+    if (!isHrRole(user.role) && app.candidate_id !== user.id) {
+      return json({ detail: "You are not authorized to book this interview slot." }, 403);
+    }
+    if (slot.status !== "available") {
+      return json({ detail: "This interview slot is no longer available." }, 409);
+    }
+    const overlap = hasInterviewOverlap(store, slot.scheduled_at, slot.duration_minutes);
+    if (overlap) {
+      return json(
+        {
+          detail: `Slot conflict: "${overlap.interview_round}" is already booked during that time window.`,
+        },
+        409
+      );
+    }
+    const nowIso = new Date().toISOString();
+    const interview: MockInterview = {
+      id: crypto.randomUUID(),
+      application_id: slot.application_id,
+      interview_round: slot.interview_round,
+      scheduled_at: slot.scheduled_at,
+      duration_minutes: slot.duration_minutes,
+      timezone: slot.timezone,
+      interview_mode: slot.interview_mode,
+      meeting_link: slot.meeting_link,
+      location: slot.location,
+      candidate_message: slot.candidate_message,
+      interview_status: "scheduled",
+      created_at: nowIso,
+    };
+    store.interviews.unshift(interview);
+    slot.status = "booked";
+    slot.booked_interview_id = interview.id;
+    for (const sibling of store.interviewSlots) {
+      if (sibling.application_id === slot.application_id && sibling.id !== slot.id && sibling.status === "available") {
+        sibling.status = "expired";
+      }
+    }
+    const reminders = syncInterviewReminders(store, interview);
+    store.interviewHistory.unshift({
+      id: crypto.randomUUID(),
+      interview_id: interview.id,
+      application_id: interview.application_id,
+      event_type: "booked",
+      actor_name: user.fullName,
+      details: `Confirmed proposed slot for ${interview.interview_round} (${interview.interview_mode}, ${interview.duration_minutes} mins, ${interview.timezone}).`,
+      scheduled_at: interview.scheduled_at,
+      created_at: nowIso,
     });
+    store.auditLogs.unshift({
+      id: crypto.randomUUID(),
+      entity_type: "interview",
+      entity_id: interview.id,
+      application_id: interview.application_id,
+      action: "interview_slot_booked",
+      actor_name: user.fullName,
+      actor_role: user.role,
+      reason: "Confirmed proposed interview slot with automated 24h and 1h reminders.",
+      after_state: { slot_id: slot.id, scheduled_at: interview.scheduled_at },
+      created_at: nowIso,
+    });
+    app.status = "interview_scheduled";
+    app.updated_at = nowIso;
+    return json({ success: true, interview_id: interview.id, slot_id: slot.id, interview, reminders }, 201);
+  }
+
+  // /interviews/:id/feedback
+  const interviewFeedbackMatch = pathname.match(/^\/interviews\/([^/]+)\/feedback$/);
+  if (interviewFeedbackMatch) {
+    if (!isHrRole(user.role)) return json({ detail: "HR role required." }, 403);
+    const interview = store.interviews.find((i) => i.id === interviewFeedbackMatch[1]);
+    if (!interview) return json({ detail: "Interview not found." }, 404);
+
+    if (method === "GET") {
+      const fb = store.interviewFeedback.find((f) => f.interview_id === interview.id) ?? null;
+      if (!fb) return json({ detail: "Feedback not found for this interview." }, 404);
+      return json(fb);
+    }
+
+    if (method === "POST") {
+      const overall = Number(body.overall_rating);
+      if (!Number.isFinite(overall) || overall < 1 || overall > 5) {
+        return json({ detail: "Overall rating must be between 1 and 5." }, 422);
+      }
+      const nowIso = new Date().toISOString();
+      const entry: MockInterviewFeedback = {
+        id: crypto.randomUUID(),
+        interview_id: interview.id,
+        application_id: interview.application_id,
+        interviewer_name: user.fullName,
+        overall_rating: Math.round(overall),
+        technical_score: body.technical_score != null && body.technical_score !== "" ? Number(body.technical_score) : null,
+        communication_score: body.communication_score != null && body.communication_score !== "" ? Number(body.communication_score) : null,
+        job_readiness_score: body.culture_fit_score != null && body.culture_fit_score !== "" ? Number(body.culture_fit_score) : null,
+        strengths: typeof body.strengths === "string" && body.strengths.trim() ? body.strengths.trim() : null,
+        concerns: typeof body.concerns === "string" && body.concerns.trim() ? body.concerns.trim() : null,
+        recommendation: typeof body.recommendation === "string" && body.recommendation.trim() ? body.recommendation.trim() : "undecided",
+        detailed_notes: typeof body.detailed_notes === "string" && body.detailed_notes.trim() ? body.detailed_notes.trim() : null,
+        submitted_at: nowIso,
+      };
+      const existingIdx = store.interviewFeedback.findIndex((f) => f.interview_id === interview.id);
+      if (existingIdx >= 0) {
+        store.interviewFeedback[existingIdx] = entry;
+      } else {
+        store.interviewFeedback.unshift(entry);
+      }
+      store.auditLogs.unshift({
+        id: crypto.randomUUID(),
+        entity_type: "interview",
+        entity_id: interview.id,
+        application_id: interview.application_id,
+        action: "interview_feedback_recorded",
+        actor_name: user.fullName,
+        actor_role: user.role,
+        reason: `Recorded structured interview feedback (rating ${entry.overall_rating}/5, recommendation: ${entry.recommendation}).`,
+        after_state: { overall_rating: entry.overall_rating, recommendation: entry.recommendation },
+        created_at: nowIso,
+      });
+      return json({ success: true, feedback_id: entry.id, feedback: entry }, 201);
+    }
   }
 
   // 10. /support

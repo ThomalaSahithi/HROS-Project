@@ -29,6 +29,7 @@ export default function CandidateScreening({ screeningId, jobTitle }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
 
   const locked =
     screening?.status === "submitted" ||
@@ -223,18 +224,41 @@ export default function CandidateScreening({ screeningId, jobTitle }: Props) {
             >
               {saving ? "Saving..." : "Save progress"}
             </button>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => {
-                if (window.confirm("Submit your screening answers? You cannot edit them after submission.")) {
-                  saveResponses(true);
-                }
-              }}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-            >
-              Submit assessment
-            </button>
+            {!confirmSubmit ? (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setConfirmSubmit(true)}
+                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                Submit assessment
+              </button>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5">
+                <span className="text-xs font-medium text-amber-900">
+                  Final submission locks your answers. Confirm?
+                </span>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => {
+                    setConfirmSubmit(false);
+                    void saveResponses(true);
+                  }}
+                  className="rounded-md bg-blue-700 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+                >
+                  Confirm submit
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setConfirmSubmit(false)}
+                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
           </div>
         </>
       )}

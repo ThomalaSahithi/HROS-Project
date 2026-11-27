@@ -8,10 +8,31 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.security import get_principal, require_hr, Principal
 from app.api.deps import assert_application_access
-from app.schemas.recruitment import InterviewFeedbackCreate, InterviewUpdate
+from app.schemas.recruitment import InterviewFeedbackCreate, InterviewUpdate, InterviewSlotPropose
 from app.services.queue import enqueue
 
 router = APIRouter()
+
+
+def _ensure_slots_table(db: Session) -> None:
+    db.execute(text("""
+        CREATE TABLE IF NOT EXISTS interview_proposed_slots (
+            id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+            application_id uuid NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+            hospital_id uuid NOT NULL REFERENCES hospitals(id) ON DELETE CASCADE,
+            proposed_by uuid NOT NULL,
+            interview_round text NOT NULL DEFAULT 'Technical & Clinical Interview',
+            scheduled_at timestamptz NOT NULL,
+            duration_minutes integer NOT NULL DEFAULT 45,
+            interview_mode text NOT NULL DEFAULT 'online',
+            meeting_link text,
+            location text,
+            candidate_message text,
+            status text NOT NULL DEFAULT 'available',
+            booked_interview_id uuid REFERENCES hros_interviews(id) ON DELETE SET NULL,
+            created_at timestamptz NOT NULL DEFAULT now()
+        )
+    """))
 
 
 @router.get("/interviews")
@@ -102,6 +123,261 @@ def interview_calendar(
     """), params).mappings().all()
 
     return {"interviews": [dict(r) for r in rows]}
+
+
+@router.get("/interviews/slots")
+def list_interview_slots(
+    application_id: UUID | None = Query(None),
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(get_principal),
+):
+    _ensure_slots_table(db)
+    filters = []
+    params: dict = {}
+
+    if principal.is_hr:
+        filters.append("s.hospital_id = :hid")
+        params["hid"] = principal.hospital_id
+    else:
+        filters.append("c.user_id = :uid")
+        params["uid"] = principal.user_id
+
+    if application_id:
+        filters.append("s.application_id = :aid")
+        params["aid"] = application_id
+
+    where = " AND ".join(filters) if filters else "TRUE"
+    rows = db.execute(text(f"""
+        SELECT s.id, s.application_id, s.interview_round, s.scheduled_at,
+               s.duration_minutes, s.interview_mode, s.meeting_link, s.location,
+               s.candidate_message, s.status, s.booked_interview_id, s.created_at,
+               j.title AS job_title, j.department, c.full_name AS candidate_name
+        FROM interview_proposed_slots s
+        JOIN applications a ON a.id = s.application_id
+        JOIN jobs j ON j.id = a.job_id
+        JOIN candidates c ON c.id = a.candidate_id
+        WHERE {where}
+        ORDER BY s.scheduled_at ASC
+    """), params).mappings().all()
+
+    return {"slots": [dict(r) for r in rows]}
+
+
+@router.post("/interviews/slots", status_code=201)
+def propose_interview_slots(
+    payload: InterviewSlotPropose,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(require_hr),
+):
+    _ensure_slots_table(db)
+    assert_application_access(db, payload.application_id, principal, allow_candidate=False)
+
+    created = []
+    try:
+        for slot in payload.slots:
+            if slot.scheduled_at.tzinfo is None or slot.scheduled_at.utcoffset() is None:
+                raise HTTPException(422, "Proposed slot times must include a timezone")
+            if slot.scheduled_at <= datetime.now(timezone.utc):
+                raise HTTPException(422, "Proposed slot times must be in the future")
+            if slot.interview_mode == "online":
+                if not slot.meeting_link or not slot.meeting_link.strip().lower().startswith("https://"):
+                    raise HTTPException(422, "Online interview slots require an HTTPS meeting link")
+            if slot.interview_mode == "onsite" and (not slot.location or not slot.location.strip()):
+                raise HTTPException(422, "Onsite interview slots require a location")
+
+            sid = uuid4()
+            row = db.execute(text("""
+                INSERT INTO interview_proposed_slots (
+                    id, application_id, hospital_id, proposed_by,
+                    interview_round, scheduled_at, duration_minutes,
+                    interview_mode, meeting_link, location, candidate_message, status
+                )
+                VALUES (
+                    :id, :aid, :hid, :uid,
+                    :round, :at, :duration,
+                    :mode, :link, :location, :msg, 'available'
+                )
+                RETURNING id, application_id, interview_round, scheduled_at,
+                          duration_minutes, interview_mode, meeting_link,
+                          location, candidate_message, status, created_at
+            """), {
+                "id": sid,
+                "aid": payload.application_id,
+                "hid": principal.hospital_id,
+                "uid": principal.user_id,
+                "round": slot.interview_round,
+                "at": slot.scheduled_at,
+                "duration": slot.duration_minutes,
+                "mode": slot.interview_mode,
+                "link": slot.meeting_link,
+                "location": slot.location,
+                "msg": slot.candidate_message,
+            }).mappings().first()
+            created.append(dict(row))
+
+        db.execute(text("""
+            INSERT INTO recruitment_audit_logs
+                (id, hospital_id, actor_user_id, entity_type, entity_id, action, after_state, reason)
+            VALUES
+                (gen_random_uuid(), :hid, :uid, 'application', :aid, 'interview_slots_proposed',
+                 CAST(:after AS jsonb), 'HR proposed interview slots for candidate selection')
+        """), {
+            "hid": principal.hospital_id,
+            "uid": principal.user_id,
+            "aid": payload.application_id,
+            "after": json.dumps({"slot_count": len(created)}),
+        })
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    return {"success": True, "slots": created}
+
+
+@router.post("/interviews/slots/{slot_id}/book", status_code=201)
+def book_proposed_slot(
+    slot_id: UUID,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(get_principal),
+):
+    _ensure_slots_table(db)
+    try:
+        slot = db.execute(text("""
+            SELECT s.*, c.user_id AS candidate_user_id
+            FROM interview_proposed_slots s
+            JOIN applications a ON a.id = s.application_id
+            JOIN candidates c ON c.id = a.candidate_id
+            WHERE s.id = :sid
+            FOR UPDATE
+        """), {"sid": slot_id}).mappings().first()
+
+        if not slot:
+            raise HTTPException(404, "Proposed interview slot not found")
+
+        if principal.is_hr:
+            if slot["hospital_id"] != principal.hospital_id:
+                raise HTTPException(403, "Interview slot access denied")
+        elif slot["candidate_user_id"] != principal.user_id:
+            raise HTTPException(403, "Interview slot access denied")
+
+        if slot["status"] != "available":
+            raise HTTPException(409, "This interview slot is no longer available")
+
+        scheduled_at = slot["scheduled_at"]
+        if scheduled_at <= datetime.now(timezone.utc):
+            raise HTTPException(409, "This interview slot is already in the past")
+
+        # Lock hospital to guarantee atomic conflict check
+        db.execute(text("SELECT id FROM hospitals WHERE id = :hid FOR UPDATE"), {"hid": slot["hospital_id"]})
+
+        end = scheduled_at + timedelta(minutes=slot["duration_minutes"])
+        conflict = db.execute(text("""
+            SELECT id
+            FROM hros_interviews
+            WHERE hospital_id = :hid
+              AND interview_status = 'scheduled'
+              AND scheduled_at < :end
+              AND scheduled_at + duration_minutes * interval '1 minute' > :start
+            FOR UPDATE
+        """), {"hid": slot["hospital_id"], "start": scheduled_at, "end": end}).scalar()
+
+        if conflict:
+            raise HTTPException(409, "Selected slot conflicts with an already-booked interview")
+
+        interview_id = uuid4()
+        db.execute(text("""
+            INSERT INTO hros_interviews (
+                id, application_id, hospital_id, scheduled_by,
+                interview_round, scheduled_at, duration_minutes,
+                interview_mode, meeting_link, location, candidate_message, interview_status
+            )
+            VALUES (
+                :id, :aid, :hid, :uid,
+                :round, :at, :duration,
+                :mode, :link, :location, :msg, 'scheduled'
+            )
+        """), {
+            "id": interview_id,
+            "aid": slot["application_id"],
+            "hid": slot["hospital_id"],
+            "uid": principal.user_id,
+            "round": slot["interview_round"],
+            "at": scheduled_at,
+            "duration": slot["duration_minutes"],
+            "mode": slot["interview_mode"],
+            "link": slot["meeting_link"],
+            "location": slot["location"],
+            "msg": slot["candidate_message"],
+        })
+
+        db.execute(text("""
+            UPDATE interview_proposed_slots
+            SET status = 'booked', booked_interview_id = :iid
+            WHERE id = :sid
+        """), {"iid": interview_id, "sid": slot_id})
+
+        db.execute(text("""
+            UPDATE interview_proposed_slots
+            SET status = 'expired'
+            WHERE application_id = :aid AND id <> :sid AND status = 'available'
+        """), {"aid": slot["application_id"], "sid": slot_id})
+
+        enqueue(
+            db,
+            "send_interview_notification",
+            {"interview_id": str(interview_id), "notification_type": "invitation"},
+            f"interview-invitation:{interview_id}",
+        )
+
+        for hours in (24, 1):
+            reminder_at = scheduled_at - timedelta(hours=hours)
+            if reminder_at > datetime.now(timezone.utc):
+                reminder_id = uuid4()
+                key = f"interview:{interview_id}:{hours}h"
+                db.execute(text("""
+                    INSERT INTO interview_reminders
+                        (id, interview_id, reminder_type, scheduled_at, status, idempotency_key)
+                    VALUES (:rid, :iid, :type, :when, 'pending', :key)
+                    ON CONFLICT (idempotency_key) DO NOTHING
+                """), {
+                    "rid": reminder_id,
+                    "iid": interview_id,
+                    "type": f"{hours}h",
+                    "when": reminder_at,
+                    "key": key,
+                })
+                enqueue(db, "reminder_send", {"reminder_id": str(reminder_id)}, f"reminder-send:{interview_id}:{hours}h")
+
+        db.execute(text("""
+            UPDATE applications SET status = 'interview_scheduled', updated_at = now()
+            WHERE id = :aid
+        """), {"aid": slot["application_id"]})
+
+        db.execute(text("""
+            INSERT INTO recruitment_audit_logs
+                (id, hospital_id, actor_user_id, entity_type, entity_id, action, after_state, reason)
+            VALUES
+                (gen_random_uuid(), :hid, :uid, 'interview', :iid, 'slot_booked',
+                 CAST(:after AS jsonb), 'Candidate/HR confirmed proposed interview slot')
+        """), {
+            "hid": slot["hospital_id"],
+            "uid": principal.user_id,
+            "iid": interview_id,
+            "after": json.dumps({"slot_id": str(slot_id), "scheduled_at": scheduled_at.isoformat()}),
+        })
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "success": True,
+        "interview_id": str(interview_id),
+        "slot_id": str(slot_id),
+        "status": "scheduled",
+        "scheduled_at": scheduled_at,
+    }
 
 
 @router.get("/interviews/{interview_id}")
@@ -388,12 +664,13 @@ def get_feedback(
     principal: Principal = Depends(require_hr),
 ):
     row = db.execute(text("""
-        SELECT id, interview_id, interviewer_id, overall_rating, technical_score,
-               communication_score, culture_fit_score, strengths, concerns,
-               recommendation, detailed_notes, submitted_at, created_at
-        FROM interview_feedback
-        WHERE interview_id = :iid
-    """), {"iid": interview_id}).mappings().first()
+        SELECT f.id, f.interview_id, f.interviewer_id, f.overall_rating, f.technical_score,
+               f.communication_score, f.culture_fit_score, f.strengths, f.concerns,
+               f.recommendation, f.detailed_notes, f.submitted_at, f.created_at
+        FROM interview_feedback f
+        JOIN hros_interviews i ON i.id = f.interview_id
+        WHERE f.interview_id = :iid AND i.hospital_id = :hid
+    """), {"iid": interview_id, "hid": principal.hospital_id}).mappings().first()
 
     if not row:
         raise HTTPException(404, "Feedback not found for this interview")

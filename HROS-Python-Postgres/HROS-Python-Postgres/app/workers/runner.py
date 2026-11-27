@@ -336,80 +336,6 @@ def _merge_resume_evidence(
     }
 
 
-def _merge_resume_evidence(
-    current_evidence,
-    evidence_source_entry,
-    resume_id,
-    excerpt,
-):
-    """Update one resume's evidence without disturbing other sources."""
-
-    if not isinstance(current_evidence, dict):
-        current_evidence = {}
-
-    current_evidence = dict(current_evidence)
-    sources = current_evidence.get("sources", [])
-    if not isinstance(sources, list):
-        sources = []
-
-    normalized_sources = []
-    for source_item in sources:
-        if not isinstance(source_item, dict):
-            continue
-        nested_sources = source_item.get("sources")
-        if isinstance(nested_sources, list):
-            normalized_sources.extend(
-                dict(item)
-                for item in nested_sources
-                if isinstance(item, dict)
-            )
-        else:
-            normalized_sources.append(dict(source_item))
-
-    if (
-        not normalized_sources
-        and str(current_evidence.get("excerpt") or "").strip()
-    ):
-        normalized_sources.append({
-            key: value
-            for key, value in current_evidence.items()
-            if key != "sources"
-        })
-
-    resume_id = str(resume_id)
-    normalized_sources = [
-        item for item in normalized_sources
-        if str(item.get("resume_id") or "") != resume_id
-    ]
-
-    if excerpt:
-        normalized_sources.append(dict(evidence_source_entry))
-        top_level_evidence = dict(evidence_source_entry)
-    elif normalized_sources:
-        top_level_evidence = dict(normalized_sources[-1])
-    elif str(current_evidence.get("resume_id") or "") == resume_id:
-        top_level_evidence = {
-            "excerpt": "",
-            "source": "resume",
-            "resume_id": resume_id,
-            "evidence_type": None,
-            "evidence_source": None,
-            "page_or_section": None,
-            "matched_term": None,
-        }
-    else:
-        top_level_evidence = {
-            key: value
-            for key, value in current_evidence.items()
-            if key != "sources"
-        }
-
-    return {
-        **current_evidence,
-        **top_level_evidence,
-        "sources": normalized_sources,
-    }
-
 
 # ---------------------------------------------------------
 # Resume parsing
@@ -815,6 +741,13 @@ def run_resume_parse(db, payload, use_ai: bool = False):
 
                 existing["display_name"] = skill_name
                 existing["skill_key"] = skill_key
+
+            current_evidence = existing.get("evidence")
+            if isinstance(current_evidence, str):
+                try:
+                    current_evidence = json.loads(current_evidence)
+                except (TypeError, ValueError):
+                    current_evidence = {}
 
             updated_evidence = _merge_resume_evidence(
                 current_evidence=current_evidence,

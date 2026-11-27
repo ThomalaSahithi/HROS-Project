@@ -44,8 +44,36 @@ class ScreeningAnswers(BaseModel):
     submit: bool = False
 
 class HumanDecision(BaseModel):
-    decision: Literal["advance", "hold", "not_advanced", "select"]
+    decision: Literal["advance", "hold", "request_info", "not_advanced", "select"]
     reason: str = Field(min_length=10, max_length=2000)
+
+
+class CandidateProfileFieldPatch(BaseModel):
+    field: Literal["qualifications", "experience_years", "skills", "certifications"]
+    action: Literal["confirm", "correct", "reject"]
+    value: Any = None
+    reason: str = Field(default="HR verification review", min_length=3, max_length=1000)
+
+
+class ScreeningOverrideRequest(BaseModel):
+    overridden_score: float | None = Field(default=None, ge=0, le=100)
+    overridden_outcome: str = Field(default="hr_approved", min_length=2, max_length=100)
+    reason: str = Field(min_length=5, max_length=2000)
+
+
+class InterviewSlotItem(BaseModel):
+    scheduled_at: datetime
+    duration_minutes: int = Field(default=45, ge=15, le=240)
+    interview_mode: Literal["online", "onsite", "phone"] = "online"
+    meeting_link: str | None = Field(default=None, max_length=2000)
+    location: str | None = Field(default=None, max_length=500)
+    interview_round: str = Field(default="Technical & Clinical Interview", min_length=1, max_length=120)
+    candidate_message: str | None = Field(default=None, max_length=2000)
+
+
+class InterviewSlotPropose(BaseModel):
+    application_id: UUID
+    slots: list[InterviewSlotItem] = Field(min_length=1, max_length=10)
 
 class InterviewCreate(BaseModel):
     application_id: UUID

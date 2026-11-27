@@ -116,6 +116,28 @@ type ApplicationDetail = {
     scheduled_at: string;
     created_at: string;
   }>;
+  interview_feedback?: {
+    id?: string;
+    overall_rating: number;
+    technical_score?: number | null;
+    communication_score?: number | null;
+    culture_fit_score?: number | null;
+    strengths?: string | null;
+    concerns?: string | null;
+    recommendation?: string | null;
+    detailed_notes?: string | null;
+    submitted_by?: string | null;
+    submitted_at?: string | null;
+  } | null;
+  interview_slots?: Array<{
+    id: string;
+    interview_round: string;
+    scheduled_at: string;
+    duration_minutes: number;
+    timezone?: string;
+    interview_mode: string;
+    status: string;
+  }>;
   audit_logs?: AuditLogEntry[];
 };
 
@@ -553,6 +575,48 @@ export default async function ApplicationReviewPage({
               </div>
             )}
 
+            {application.interview_feedback && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold uppercase tracking-wide text-emerald-900">
+                    Recorded HR Interview Feedback
+                  </p>
+                  <span className="rounded-full bg-white px-3 py-0.5 text-xs font-semibold text-emerald-900 shadow-sm">
+                    Rating: {application.interview_feedback.overall_rating}/5
+                    {application.interview_feedback.recommendation
+                      ? ` · ${application.interview_feedback.recommendation.replace(/_/g, " ").toUpperCase()}`
+                      : ""}
+                  </span>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-3 text-xs text-emerald-950">
+                  {application.interview_feedback.technical_score != null && (
+                    <span>Clinical/Technical: {application.interview_feedback.technical_score}/10</span>
+                  )}
+                  {application.interview_feedback.communication_score != null && (
+                    <span>Communication: {application.interview_feedback.communication_score}/10</span>
+                  )}
+                  {application.interview_feedback.culture_fit_score != null && (
+                    <span>Role Readiness: {application.interview_feedback.culture_fit_score}/10</span>
+                  )}
+                </div>
+                {application.interview_feedback.strengths && (
+                  <p className="mt-2 text-xs text-emerald-950">
+                    <strong>Strengths:</strong> {application.interview_feedback.strengths}
+                  </p>
+                )}
+                {application.interview_feedback.concerns && (
+                  <p className="mt-1 text-xs text-emerald-950">
+                    <strong>Concerns:</strong> {application.interview_feedback.concerns}
+                  </p>
+                )}
+                {application.interview_feedback.detailed_notes && (
+                  <p className="mt-1 whitespace-pre-wrap text-xs text-emerald-900">
+                    <strong>Notes:</strong> {application.interview_feedback.detailed_notes}
+                  </p>
+                )}
+              </div>
+            )}
+
             {Array.isArray(application.interview_history) && application.interview_history.length > 0 && (
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <p className="text-xs font-bold uppercase tracking-wide text-slate-600">
@@ -574,6 +638,24 @@ export default async function ApplicationReviewPage({
           </div>
         ) : (
           <p className="mt-4 text-slate-600">No interview has been scheduled.</p>
+        )}
+
+        {Array.isArray(application.interview_slots) && application.interview_slots.length > 0 && (
+          <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
+            <p className="text-xs font-bold uppercase tracking-wide text-blue-900">
+              Proposed Interview Slots ({application.interview_slots.filter((s) => s.status === "available").length} available)
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {application.interview_slots.map((slot) => (
+                <span
+                  key={slot.id}
+                  className="rounded-full bg-white px-3 py-1 text-xs font-medium text-blue-900 shadow-sm"
+                >
+                  {slot.interview_round} · {formatDate(slot.scheduled_at)} ({slot.status})
+                </span>
+              ))}
+            </div>
+          </div>
         )}
       </Section>
 

@@ -2,6 +2,7 @@ import ApplyButton from "@/components/apply-button";
 import CandidateResumeUpload from "@/components/candidate-resume-upload";
 import CandidateScreening from "@/components/candidate-screening";
 import CandidateProfile from "@/components/candidate-profile";
+import CandidateSlotPicker from "@/components/candidate-slot-picker";
 import DashboardLayout from "@/components/dashboard-layout";
 import { redirect } from "next/navigation";
 import { hrosFetch } from "@/lib/hros-api";
@@ -570,9 +571,11 @@ export default async function CandidateDashboard({
           <div className="mb-5">
             <h2 className="text-2xl font-bold text-slate-900">My Interviews</h2>
             <p className="mt-1 text-sm text-slate-500">
-              View interview appointments and instructions shared by hospital HR teams.
+              View interview appointments, select from HR-proposed time slots, and read instructions shared by hospital HR teams.
             </p>
           </div>
+
+          <CandidateSlotPicker />
 
           {interviewError ? (
             <div className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-700">

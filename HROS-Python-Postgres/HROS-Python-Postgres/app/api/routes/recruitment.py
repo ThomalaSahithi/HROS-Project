@@ -2,14 +2,24 @@ from pathlib import Path
 from uuid import uuid4, UUID
 from datetime import datetime, timezone, timedelta
 import hashlib, json, re
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
+from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Query
+from fastapi.responses import FileResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.security import get_principal, require_hr, Principal
 from app.core.config import settings
 from app.api.deps import assert_application_access, assert_vacancy_access
-from app.schemas.recruitment import RequirementsDraft, ScreeningTemplateCreate, ScreeningAnswers, HumanDecision, InterviewCreate
+from app.schemas.recruitment import (
+    Requirement,
+    RequirementsDraft,
+    ScreeningTemplateCreate,
+    ScreeningAnswers,
+    HumanDecision,
+    InterviewCreate,
+    CandidateProfileFieldPatch,
+    ScreeningOverrideRequest,
+)
 from app.services.storage import storage
 from app.services.queue import enqueue
 from app.services.resume_parser import parse_resume
@@ -19,6 +29,129 @@ from app.services.embeddings import embed_text
 from app.services.vector_matching import calculate_vector_similarity
 
 router=APIRouter()
+
+
+def _safe_download_filename(filename: str) -> str:
+    cleaned = Path(filename or "resume.pdf").name
+    cleaned = re.sub(r'[\r\n"\\/:*?<>|]+', "_", cleaned).strip()
+    return cleaned or "resume.pdf"
+
+
+def _format_requirement_version(row: dict) -> dict:
+    criteria = row.get("criteria") or []
+    if isinstance(criteria, str):
+        try:
+            criteria = json.loads(criteria)
+        except (TypeError, ValueError):
+            criteria = []
+
+    mandatory_skills: list[str] = []
+    preferred_skills: list[str] = []
+    qualifications: list[str] = []
+    certifications: list[str] = []
+    min_experience_years = 0.0
+    weights = {
+        "mandatory_skills": 45,
+        "preferred_skills": 15,
+        "experience": 20,
+        "qualifications": 10,
+        "certifications": 10,
+    }
+
+    for item in criteria:
+        if not isinstance(item, dict):
+            continue
+        ctype = str(item.get("type") or "")
+        val = str(item.get("value") or "").strip()
+        mandatory = bool(item.get("mandatory", True))
+        if ctype == "skill" and val:
+            if mandatory:
+                mandatory_skills.append(val)
+            else:
+                preferred_skills.append(val)
+        elif ctype == "experience_years" and val:
+            try:
+                min_experience_years = max(min_experience_years, float(val))
+            except ValueError:
+                pass
+        elif ctype == "qualification" and val:
+            qualifications.append(val)
+        elif ctype == "certification" and val:
+            certifications.append(val)
+
+    return {
+        "id": str(row["id"]),
+        "vacancy_id": str(row["vacancy_id"]),
+        "version_no": row["version_no"],
+        "version_number": row["version_no"],
+        "status": row["status"],
+        "criteria": criteria,
+        "requirements": criteria,
+        "mandatory_skills": mandatory_skills,
+        "preferred_skills": preferred_skills,
+        "min_experience_years": min_experience_years,
+        "qualifications": qualifications,
+        "certifications": certifications,
+        "weights": weights,
+        "approved_by": str(row["approved_by"]) if row.get("approved_by") else None,
+        "approved_at": row.get("approved_at"),
+        "created_at": row.get("created_at"),
+    }
+
+
+def _normalize_requirements_payload(payload: dict) -> list[dict]:
+    if isinstance(payload.get("requirements"), list) and len(payload["requirements"]) > 0:
+        validated = RequirementsDraft(requirements=payload["requirements"])
+        return [item.model_dump() for item in validated.requirements]
+
+    weights_in = payload.get("weights") if isinstance(payload.get("weights"), dict) else {}
+    w_mand = max(float(weights_in.get("mandatory_skills", 45) or 45), 1.0)
+    w_pref = max(float(weights_in.get("preferred_skills", 15) or 15), 1.0)
+    w_exp = max(float(weights_in.get("experience", 20) or 20), 1.0)
+    w_qual = max(float(weights_in.get("qualifications", 10) or 10), 1.0)
+    w_cert = max(float(weights_in.get("certifications", 10) or 10), 1.0)
+
+    def _clean_list(raw) -> list[str]:
+        if isinstance(raw, list):
+            return [str(x).strip() for x in raw if str(x).strip()]
+        if isinstance(raw, str):
+            return [part.strip() for part in raw.split(",") if part.strip()]
+        return []
+
+    mand_skills = _clean_list(payload.get("mandatory_skills"))
+    pref_skills = _clean_list(payload.get("preferred_skills"))
+    quals = _clean_list(payload.get("qualifications"))
+    certs = _clean_list(payload.get("certifications"))
+    min_exp = payload.get("min_experience_years")
+
+    criteria: list[dict] = []
+    if mand_skills:
+        per = round(w_mand / len(mand_skills), 2)
+        for s in mand_skills:
+            criteria.append(Requirement(type="skill", value=s, mandatory=True, weight=max(per, 0.5)).model_dump())
+    if pref_skills:
+        per = round(w_pref / len(pref_skills), 2)
+        for s in pref_skills:
+            criteria.append(Requirement(type="skill", value=s, mandatory=False, weight=max(per, 0.5)).model_dump())
+    if min_exp is not None and str(min_exp).strip() != "":
+        try:
+            exp_val = float(min_exp)
+            if exp_val > 0:
+                criteria.append(Requirement(type="experience_years", value=str(exp_val), mandatory=True, weight=min(w_exp, 100.0)).model_dump())
+        except (TypeError, ValueError):
+            raise HTTPException(422, "min_experience_years must be a number")
+    if quals:
+        per = round(w_qual / len(quals), 2)
+        for q in quals:
+            criteria.append(Requirement(type="qualification", value=q, mandatory=True, weight=max(per, 0.5)).model_dump())
+    if certs:
+        per = round(w_cert / len(certs), 2)
+        for c in certs:
+            criteria.append(Requirement(type="certification", value=c, mandatory=False, weight=max(per, 0.5)).model_dump())
+
+    if not criteria:
+        raise HTTPException(422, "At least one requirement criterion is required")
+    return criteria
 # ---------------------------------------------------------
 # Hospital vacancy management
 # ---------------------------------------------------------
@@ -268,6 +401,44 @@ def resume_status(
         "warnings": parsed["warnings"] if parsed else [],
         "processed_at": parsed["processed_at"] if parsed else None,
     }
+@router.get("/resumes/{resume_id}/download")
+def download_resume(
+    resume_id: UUID,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(get_principal),
+):
+    row = db.execute(
+        text("""
+            SELECT id, application_id, storage_path, filename, mime_type
+            FROM candidate_resumes
+            WHERE id = :id
+        """),
+        {"id": resume_id},
+    ).mappings().first()
+
+    if not row:
+        raise HTTPException(404, "Resume not found")
+
+    assert_application_access(db, row["application_id"], principal)
+
+    try:
+        file_path = storage.open(row["storage_path"])
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Resume file is unavailable in private storage") from exc
+
+    safe_name = _safe_download_filename(row["filename"])
+    media_type = row["mime_type"] or "application/octet-stream"
+    return FileResponse(
+        path=str(file_path),
+        media_type=media_type,
+        filename=safe_name,
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_name}"',
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
 @router.get("/applications/{application_id}/candidate-profile")
 def candidate_profile(application_id: UUID, db: Session=Depends(get_db), principal: Principal=Depends(get_principal)):
     assert_application_access(db,application_id,principal)
@@ -275,31 +446,272 @@ def candidate_profile(application_id: UUID, db: Session=Depends(get_db), princip
     if not row: raise HTTPException(404,"No resume profile found")
     return {"status":row["status"],"profile":row["extracted_json"],"warnings":row["warnings"] or [],"processed_at":row["processed_at"]}
 
+
+@router.patch("/applications/{application_id}/candidate-profile")
+def patch_candidate_profile_provenance(
+    application_id: UUID,
+    payload: CandidateProfileFieldPatch,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(require_hr),
+):
+    app_row = assert_application_access(db, application_id, principal, allow_candidate=False)
+
+    latest = db.execute(
+        text("""
+            SELECT p.id AS parse_id, p.extracted_json
+            FROM candidate_resumes r
+            JOIN resume_parsing_results p ON p.resume_id = r.id
+            WHERE r.application_id = :aid
+            ORDER BY p.processed_at DESC
+            LIMIT 1
+        """),
+        {"aid": application_id},
+    ).mappings().first()
+
+    before_val = None
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    if latest:
+        extracted = latest["extracted_json"]
+        if isinstance(extracted, str):
+            try:
+                extracted = json.loads(extracted)
+            except (TypeError, ValueError):
+                extracted = {}
+        extracted = dict(extracted) if isinstance(extracted, dict) else {}
+        profile_obj = dict(extracted.get("profile") or {})
+        provenance = dict(extracted.get("field_provenance") or {})
+        originals = dict(extracted.get("original_extracted_values") or {})
+
+        before_val = profile_obj.get(payload.field)
+        if payload.field not in originals:
+            originals[payload.field] = before_val
+
+        new_val = before_val
+        if payload.action == "correct":
+            new_val = payload.value
+            profile_obj[payload.field] = new_val
+        elif payload.action == "reject":
+            new_val = [] if payload.field in {"skills", "certifications"} else None
+            profile_obj[payload.field] = new_val
+
+        provenance[payload.field] = {
+            "source": "hr_verified" if payload.action in {"confirm", "correct"} else "hr_rejected",
+            "action": payload.action,
+            "verified_by": str(principal.user_id),
+            "verified_at": now_iso,
+            "reason": payload.reason,
+            "original_value": originals[payload.field],
+            "current_value": new_val,
+        }
+        extracted["profile"] = profile_obj
+        extracted["field_provenance"] = provenance
+        extracted["original_extracted_values"] = originals
+
+        db.execute(
+            text("UPDATE resume_parsing_results SET extracted_json = CAST(:data AS jsonb) WHERE id = :pid"),
+            {"data": json.dumps(extracted, default=str), "pid": latest["parse_id"]},
+        )
+
+    if payload.field == "qualifications" and payload.action == "correct" and isinstance(payload.value, str):
+        db.execute(
+            text("UPDATE candidates SET qualifications = :val WHERE id = :cid"),
+            {"val": payload.value.strip(), "cid": app_row["candidate_id"]},
+        )
+    elif payload.field == "experience_years" and payload.action == "correct":
+        try:
+            exp_num = float(payload.value)
+            db.execute(
+                text("UPDATE candidates SET experience_years = :val WHERE id = :cid"),
+                {"val": exp_num, "cid": app_row["candidate_id"]},
+            )
+        except (TypeError, ValueError):
+            raise HTTPException(422, "experience_years must be numeric")
+
+    # Mark prior matches stale so HR recomputes against verified facts
+    db.execute(
+        text("UPDATE candidate_job_matches SET status = 'stale' WHERE application_id = :aid"),
+        {"aid": application_id},
+    )
+
+    db.execute(
+        text("""
+            INSERT INTO recruitment_audit_logs
+                (id, hospital_id, actor_user_id, entity_type, entity_id, action, before_state, after_state, reason)
+            VALUES
+                (gen_random_uuid(), :hid, :uid, 'application', :aid, 'profile_verification',
+                 CAST(:before AS jsonb), CAST(:after AS jsonb), :reason)
+        """),
+        {
+            "hid": principal.hospital_id,
+            "uid": principal.user_id,
+            "aid": application_id,
+            "before": json.dumps({payload.field: before_val}, default=str),
+            "after": json.dumps({"field": payload.field, "action": payload.action, "value": payload.value}, default=str),
+            "reason": payload.reason,
+        },
+    )
+    db.commit()
+    return {
+        "success": True,
+        "application_id": str(application_id),
+        "field": payload.field,
+        "action": payload.action,
+        "matches_marked_stale": True,
+    }
+
+
+@router.get("/vacancies/{vacancy_id}/requirements")
+def get_vacancy_requirements(
+    vacancy_id: UUID,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(require_hr),
+):
+    assert_vacancy_access(db, vacancy_id, principal)
+    rows = db.execute(
+        text("""
+            SELECT id, vacancy_id, version_no, status, criteria, approved_by, approved_at, created_at
+            FROM job_requirement_versions
+            WHERE vacancy_id = :vid AND hospital_id = :hid
+            ORDER BY version_no DESC
+        """),
+        {"vid": vacancy_id, "hid": principal.hospital_id},
+    ).mappings().all()
+
+    versions = [_format_requirement_version(dict(r)) for r in rows]
+    approved = next((v for v in versions if v["status"] == "approved"), None)
+    draft = next((v for v in versions if v["status"] == "draft"), None)
+
+    return {
+        "vacancy_id": str(vacancy_id),
+        "approved": approved,
+        "draft": draft,
+        "versions": versions,
+    }
+
+
+@router.post("/vacancies/{vacancy_id}/requirements/suggest")
+def suggest_vacancy_requirements(
+    vacancy_id: UUID,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(require_hr),
+):
+    vacancy = assert_vacancy_access(db, vacancy_id, principal)
+    full_row = db.execute(
+        text("""
+            SELECT title, description, qualifications, experience_required, department
+            FROM jobs
+            WHERE id = :vid AND hospital_id = :hid
+        """),
+        {"vid": vacancy_id, "hid": principal.hospital_id},
+    ).mappings().first()
+
+    combined = " ".join(
+        str(full_row.get(k) or "")
+        for k in ("title", "description", "qualifications", "experience_required", "department")
+    ) if full_row else str(vacancy.get("title") or "")
+    lower = combined.lower()
+
+    known_skills = [
+        "Python", "SQL", "PostgreSQL", "FHIR", "HL7", "ETL", "Docker", "FastAPI",
+        "ICU Care", "Ventilator Management", "Medication Administration", "Patient Triage",
+        "Emergency Care", "EMR Documentation", "MRI Operations", "CT Scanning",
+        "Radiology Safety", "Clinical Pharmacy", "Dispensing", "Infection Control",
+        "Data Quality", "Healthcare Analytics", "Power BI", "Spark",
+    ]
+    found_skills = [s for s in known_skills if re.search(rf"\b{re.escape(s.lower())}\b", lower)]
+    mandatory_skills = found_skills[:4] if found_skills else [str(vacancy.get("title") or "Clinical Competency")]
+    preferred_skills = found_skills[4:8]
+
+    exp_match = re.search(r"(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)", lower)
+    min_exp = float(exp_match.group(1)) if exp_match else 2.0
+
+    quals_raw = str((full_row or {}).get("qualifications") or "").strip()
+    qualifications = [q.strip() for q in re.split(r"[,;/\n]+", quals_raw) if q.strip()][:4]
+
+    cert_patterns = ["BLS", "ACLS", "RN", "MBBS", "MD", "B.Pharm", "PharmD", "HIPAA", "NABH", "PALS"]
+    certifications = [c for c in cert_patterns if re.search(rf"\b{re.escape(c.lower())}\b", lower)]
+
+    return {
+        "vacancy_id": str(vacancy_id),
+        "suggestion": {
+            "mandatory_skills": mandatory_skills,
+            "preferred_skills": preferred_skills,
+            "min_experience_years": min_exp,
+            "qualifications": qualifications,
+            "certifications": certifications,
+            "weights": {
+                "mandatory_skills": 45,
+                "preferred_skills": 15,
+                "experience": 20,
+                "qualifications": 10,
+                "certifications": 10,
+            },
+        },
+        "notice": "Suggested criteria are advisory and must be reviewed and explicitly approved by HR before matching.",
+    }
+
+
 @router.put("/vacancies/{vacancy_id}/requirements/draft", status_code=201)
-def save_requirements(vacancy_id: UUID, payload: RequirementsDraft, db: Session=Depends(get_db), principal: Principal=Depends(require_hr)):
+def save_requirements(vacancy_id: UUID, payload: dict, db: Session=Depends(get_db), principal: Principal=Depends(require_hr)):
     assert_vacancy_access(db,vacancy_id,principal)
+    criteria = _normalize_requirements_payload(payload)
     version=(db.execute(text("SELECT COALESCE(MAX(version_no),0)+1 FROM job_requirement_versions WHERE vacancy_id=:id"), {"id":vacancy_id}).scalar_one())
-    vid=uuid4(); criteria=[x.model_dump() for x in payload.requirements]
-    db.execute(text("INSERT INTO job_requirement_versions(id,vacancy_id,hospital_id,version_no,status,criteria) VALUES(:id,:vid,:hid,:v,'draft',CAST(:criteria AS jsonb))"), {"id":vid,"vid":vacancy_id,"hid":principal.hospital_id,"v":version,"criteria":json.dumps(criteria)})
+    vid=uuid4()
+    row = db.execute(
+        text("""
+            INSERT INTO job_requirement_versions(id,vacancy_id,hospital_id,version_no,status,criteria)
+            VALUES(:id,:vid,:hid,:v,'draft',CAST(:criteria AS jsonb))
+            RETURNING id, vacancy_id, version_no, status, criteria, approved_by, approved_at, created_at
+        """),
+        {"id":vid,"vid":vacancy_id,"hid":principal.hospital_id,"v":version,"criteria":json.dumps(criteria)},
+    ).mappings().first()
     db.execute(text("UPDATE candidate_job_matches SET status='stale' WHERE vacancy_id=:id"), {"id":vacancy_id})
     # Every requirement draft invalidates any previously generated vacancy ranking.
     db.execute(text("DELETE FROM candidate_rankings WHERE vacancy_id=:id"), {"id":vacancy_id}); db.commit()
-    return {"requirement_version_id":str(vid),"version_no":version,"status":"draft","requirements":criteria}
+    formatted = _format_requirement_version(dict(row))
+    return {
+        "requirement_version_id": str(vid),
+        "version_no": version,
+        "status": "draft",
+        "requirements": criteria,
+        "draft": formatted,
+    }
+
 
 @router.post("/vacancies/{vacancy_id}/requirements/{version_id}/approve")
 def approve_requirements(vacancy_id: UUID, version_id: UUID, db: Session=Depends(get_db), principal: Principal=Depends(require_hr)):
     assert_vacancy_access(db,vacancy_id,principal)
-    result=db.execute(text("UPDATE job_requirement_versions SET status='approved',approved_by=:uid,approved_at=now() WHERE id=:id AND vacancy_id=:vid AND hospital_id=:hid AND status='draft' RETURNING id,version_no"), {"uid":principal.user_id,"id":version_id,"vid":vacancy_id,"hid":principal.hospital_id}).mappings().first()
+    result=db.execute(text("UPDATE job_requirement_versions SET status='approved',approved_by=:uid,approved_at=now() WHERE id=:id AND vacancy_id=:vid AND hospital_id=:hid AND status='draft' RETURNING id,vacancy_id,version_no,status,criteria,approved_by,approved_at,created_at"), {"uid":principal.user_id,"id":version_id,"vid":vacancy_id,"hid":principal.hospital_id}).mappings().first()
     if not result: raise HTTPException(404,"Draft requirement version not found")
-    db.commit(); return {"requirement_version_id":str(result["id"]),"version_no":result["version_no"],"status":"approved"}
+    db.execute(text("UPDATE candidate_job_matches SET status='stale' WHERE vacancy_id=:id AND requirement_version_id<>:rid"), {"id":vacancy_id,"rid":version_id})
+    db.commit()
+    return {
+        "requirement_version_id": str(result["id"]),
+        "version_no": result["version_no"],
+        "status": "approved",
+        "approved": _format_requirement_version(dict(result)),
+    }
+
 
 @router.post("/applications/{application_id}/match")
-def match_application(application_id: UUID, requirement_version_id: UUID, db: Session=Depends(get_db), principal: Principal=Depends(require_hr)):
+def match_application(
+    application_id: UUID,
+    requirement_version_id: UUID | None = Query(default=None),
+    db: Session=Depends(get_db),
+    principal: Principal=Depends(require_hr),
+):
     app=assert_application_access(db,application_id,principal,allow_candidate=False)
-    req=db.execute(text("SELECT * FROM job_requirement_versions WHERE id=:id AND vacancy_id=:vid AND hospital_id=:hid AND status='approved'"), {"id":requirement_version_id,"vid":app["job_id"],"hid":principal.hospital_id}).mappings().first()
+    if requirement_version_id is not None:
+        req=db.execute(text("SELECT * FROM job_requirement_versions WHERE id=:id AND vacancy_id=:vid AND hospital_id=:hid AND status='approved'"), {"id":requirement_version_id,"vid":app["job_id"],"hid":principal.hospital_id}).mappings().first()
+    else:
+        req=db.execute(text("SELECT * FROM job_requirement_versions WHERE vacancy_id=:vid AND hospital_id=:hid AND status='approved' ORDER BY version_no DESC LIMIT 1"), {"vid":app["job_id"],"hid":principal.hospital_id}).mappings().first()
     if not req: raise HTTPException(409,"Approved requirement version is required")
+    resolved_version_id = req["id"]
     profile=db.execute(text("SELECT extracted_json FROM resume_parsing_results p JOIN candidate_resumes r ON r.id=p.resume_id WHERE r.application_id=:aid ORDER BY p.processed_at DESC LIMIT 1"), {"aid":application_id}).scalar()
     if not profile: raise HTTPException(409,"Resume profile is not available")
+    if isinstance(profile, str):
+        profile = json.loads(profile)
     profile=profile.get("profile",profile)
     score=calculate_match(profile,req["criteria"])
     vector_similarity=calculate_vector_similarity(db,application_id,req["criteria"])
@@ -308,8 +720,8 @@ def match_application(application_id: UUID, requirement_version_id: UUID, db: Se
         "vector_similarity": vector_similarity,
     }
     mid=uuid4()
-    db.execute(text("INSERT INTO candidate_job_matches(id,application_id,vacancy_id,requirement_version_id,algorithm_version,total_score,component_scores,gaps,warnings,status) VALUES(:id,:aid,:vid,:rid,:alg,:score,CAST(:components AS jsonb),CAST(:gaps AS jsonb),CAST(:warnings AS jsonb),'calculated')"), {"id":mid,"aid":application_id,"vid":app["job_id"],"rid":requirement_version_id,"alg":score["algorithm_version"],"score":score["score"],"components":json.dumps(component_scores),"gaps":json.dumps({"missing_mandatory":score["missing_mandatory"],"partial_or_unknown":score["partial_or_unknown"],"matched":score["matched_requirements"]}),"warnings":json.dumps(score["warnings"])})
-    db.commit(); return {"match_id":str(mid),**score,"vector_similarity":vector_similarity}
+    db.execute(text("INSERT INTO candidate_job_matches(id,application_id,vacancy_id,requirement_version_id,algorithm_version,total_score,component_scores,gaps,warnings,status) VALUES(:id,:aid,:vid,:rid,:alg,:score,CAST(:components AS jsonb),CAST(:gaps AS jsonb),CAST(:warnings AS jsonb),'calculated')"), {"id":mid,"aid":application_id,"vid":app["job_id"],"rid":resolved_version_id,"alg":score["algorithm_version"],"score":score["score"],"components":json.dumps(component_scores),"gaps":json.dumps({"missing_mandatory":score["missing_mandatory"],"partial_or_unknown":score["partial_or_unknown"],"matched":score["matched_requirements"]}),"warnings":json.dumps(score["warnings"])})
+    db.commit(); return {"match_id":str(mid),"requirement_version_id":str(resolved_version_id),**score,"vector_similarity":vector_similarity}
 
 @router.post("/screening-templates", status_code=201)
 def create_screening_template(payload: ScreeningTemplateCreate, db: Session=Depends(get_db), principal: Principal=Depends(require_hr)):
@@ -387,6 +799,93 @@ def evaluate_screening(screening_id: UUID, db: Session=Depends(get_db), principa
     result=evaluate_answers(row["questions"],row["answers"] or {})
     db.execute(text("UPDATE candidate_screenings SET evaluation=CAST(:e AS jsonb),status=:s,evaluated_at=now() WHERE id=:id"), {"e":json.dumps(result),"s":result["status"],"id":screening_id}); db.commit()
     return result
+
+
+@router.post("/screenings/{screening_id}/override")
+def override_screening_evaluation(
+    screening_id: UUID,
+    payload: ScreeningOverrideRequest,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(require_hr),
+):
+    row = db.execute(
+        text("""
+            SELECT s.id, s.application_id, s.status, s.evaluation
+            FROM candidate_screenings s
+            JOIN applications a ON a.id = s.application_id
+            JOIN jobs j ON j.id = a.job_id
+            WHERE s.id = :id AND j.hospital_id = :hid
+        """),
+        {"id": screening_id, "hid": principal.hospital_id},
+    ).mappings().first()
+
+    if not row:
+        raise HTTPException(404, "Screening not found")
+
+    prev_eval = row["evaluation"]
+    if isinstance(prev_eval, str):
+        try:
+            prev_eval = json.loads(prev_eval)
+        except (TypeError, ValueError):
+            prev_eval = {}
+    prev_eval = dict(prev_eval) if isinstance(prev_eval, dict) else {}
+
+    original_snapshot = prev_eval.get("original_evaluation") or {
+        k: v for k, v in prev_eval.items() if k != "hr_override"
+    }
+
+    hr_override = {
+        "overridden_score": payload.overridden_score,
+        "overridden_outcome": payload.overridden_outcome,
+        "reason": payload.reason,
+        "overridden_by": str(principal.user_id),
+        "overridden_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    updated_eval = {
+        **prev_eval,
+        "original_evaluation": original_snapshot,
+        "hr_override": hr_override,
+    }
+    if payload.overridden_score is not None:
+        updated_eval["score"] = payload.overridden_score
+
+    db.execute(
+        text("""
+            UPDATE candidate_screenings
+            SET evaluation = CAST(:e AS jsonb),
+                status = 'completed',
+                evaluated_at = COALESCE(evaluated_at, now())
+            WHERE id = :id
+        """),
+        {"e": json.dumps(updated_eval, default=str), "id": screening_id},
+    )
+
+    db.execute(
+        text("""
+            INSERT INTO recruitment_audit_logs
+                (id, hospital_id, actor_user_id, entity_type, entity_id, action, before_state, after_state, reason)
+            VALUES
+                (gen_random_uuid(), :hid, :uid, 'screening', :sid, 'hr_override',
+                 CAST(:before AS jsonb), CAST(:after AS jsonb), :reason)
+        """),
+        {
+            "hid": principal.hospital_id,
+            "uid": principal.user_id,
+            "sid": screening_id,
+            "before": json.dumps(original_snapshot, default=str),
+            "after": json.dumps(hr_override, default=str),
+            "reason": payload.reason,
+        },
+    )
+    db.commit()
+    return {
+        "success": True,
+        "screening_id": str(screening_id),
+        "status": "completed",
+        "hr_override": hr_override,
+        "evaluation": updated_eval,
+    }
 
 
 @router.post("/vacancies/{vacancy_id}/rankings/generate", status_code=202)
@@ -619,7 +1118,7 @@ def vacancy_rankings(
 def record_human_decision(application_id: UUID,payload: HumanDecision,db: Session=Depends(get_db),principal: Principal=Depends(require_hr)):
     assert_application_access(db,application_id,principal,allow_candidate=False)
     db.execute(text("INSERT INTO recruitment_audit_logs(id,hospital_id,actor_user_id,entity_type,entity_id,action,after_state,reason) VALUES(gen_random_uuid(),:hid,:uid,'application',:aid,'hr_decision',CAST(:state AS jsonb),:reason)"), {"hid":principal.hospital_id,"uid":principal.user_id,"aid":application_id,"state":json.dumps({"decision":payload.decision}),"reason":payload.reason})
-    db.execute(text("UPDATE applications SET status=CASE WHEN :d='advance' THEN 'shortlisted' WHEN :d='select' THEN 'selected' WHEN :d='not_advanced' THEN 'rejected' ELSE status END,updated_at=now() WHERE id=:aid"), {"d":payload.decision,"aid":application_id})
+    db.execute(text("UPDATE applications SET status=CASE WHEN :d='advance' THEN 'shortlisted' WHEN :d='select' THEN 'selected' WHEN :d='not_advanced' THEN 'rejected' WHEN :d IN ('hold','request_info') THEN 'under_review' ELSE status END,updated_at=now() WHERE id=:aid"), {"d":payload.decision,"aid":application_id})
     db.commit(); return {"application_id":str(application_id),"decision":payload.decision,"recorded_by":str(principal.user_id)}
 
 

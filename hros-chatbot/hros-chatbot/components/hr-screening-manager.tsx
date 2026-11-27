@@ -613,6 +613,7 @@ export default function HrScreeningManager({
   );
   const [overrideReason, setOverrideReason] = useState("");
   const [rankings, setRankings] = useState<unknown>(null);
+  const [confirmInvite, setConfirmInvite] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -709,18 +710,103 @@ export default function HrScreeningManager({
           </div>
         ) : (
           <div className="mt-4 space-y-4">
-            <div>
-              <h4 className="font-medium text-slate-800">Assessment questions</h4>
-              <p className="mt-1 text-xs text-slate-500">
-                Review and edit these starter questions before creating the template.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="font-medium text-slate-800">Assessment questions &amp; rubric</h4>
+                <p className="mt-1 text-xs text-slate-500">
+                  Customize job-related questions, scoring weights, and rubric guidance before publishing.
+                </p>
+              </div>
+              {!templateId && (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      setQuestions((prev) => [
+                        ...prev,
+                        {
+                          id: `q_${prev.length + 1}`,
+                          text: "Describe a technical or clinical challenge relevant to this role and how you resolved it.",
+                          answer_type: "long_text",
+                          required: true,
+                          rubric: { guidance: "Look for concrete verification steps, safety/quality awareness, and measurable outcomes." },
+                          max_score: 5,
+                        },
+                      ])
+                    }
+                    className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    + Add question
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setQuestions([
+                        {
+                          id: "core_competency",
+                          text: "Describe your hands-on experience with the mandatory technical or clinical requirements for this vacancy.",
+                          answer_type: "long_text",
+                          required: true,
+                          rubric: { guidance: "Evaluate direct job-related competency and verifiable examples." },
+                          max_score: 10,
+                        },
+                        {
+                          id: "years_relevant",
+                          text: "How many years of directly relevant experience do you have in this specialization?",
+                          answer_type: "numeric",
+                          required: true,
+                          rubric: { min_expected: 2, guidance: "Compare against approved vacancy minimum experience." },
+                          max_score: 5,
+                        },
+                        {
+                          id: "credentials_active",
+                          text: "Do you hold active, verifiable licenses or certifications required for this role?",
+                          answer_type: "yes_no",
+                          required: true,
+                          rubric: { expected: "yes" },
+                          max_score: 5,
+                        },
+                        {
+                          id: "work_mode",
+                          text: "Which shift or deployment model are you available for?",
+                          answer_type: "multiple_choice",
+                          required: true,
+                          options: ["Day shift", "Rotational shifts", "On-call / Emergency", "Hybrid"],
+                          rubric: { guidance: "Confirm alignment with operational department schedule." },
+                          max_score: 5,
+                        },
+                      ]);
+                      setMessage("Loaded suggested role-aligned screening questions for HR review.");
+                    }}
+                    className="rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                  >
+                    Suggest role questions
+                  </button>
+                </div>
+              )}
             </div>
 
             {questions.map((question, index) => (
-              <div key={question.id} className="space-y-2 rounded-md border border-slate-200 p-3">
-                <label className="block text-sm font-medium text-slate-700">
-                  Question {index + 1}
-                </label>
+              <div key={`${question.id}-${index}`} className="space-y-2 rounded-md border border-slate-200 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-sm font-medium text-slate-700">
+                    Question {index + 1}
+                  </label>
+                  {!templateId && questions.length > 1 && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        setQuestions((prev) => prev.filter((_, i) => i !== index))
+                      }
+                      className="text-xs font-medium text-rose-600 hover:underline"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
                 <textarea
                   value={question.text}
                   disabled={Boolean(templateId) || busy}
@@ -747,6 +833,20 @@ export default function HrScreeningManager({
                     <option value="numeric">Number</option>
                     <option value="multiple_choice">Multiple choice</option>
                   </select>
+                  <label className="flex items-center gap-1.5 text-xs text-slate-600">
+                    Max score
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={question.max_score ?? 5}
+                      disabled={Boolean(templateId) || busy}
+                      onChange={(event) =>
+                        updateQuestion(index, { max_score: Number(event.target.value) || 0 })
+                      }
+                      className="w-16 rounded-md border border-slate-300 px-2 py-1 text-xs"
+                    />
+                  </label>
                   <label className="flex items-center gap-2 text-sm text-slate-600">
                     <input
                       type="checkbox"
@@ -759,6 +859,41 @@ export default function HrScreeningManager({
                     Required
                   </label>
                 </div>
+
+                {question.answer_type === "multiple_choice" && (
+                  <label className="block text-xs text-slate-600">
+                    Options (comma-separated)
+                    <input
+                      value={(question.options ?? []).join(", ")}
+                      disabled={Boolean(templateId) || busy}
+                      onChange={(event) =>
+                        updateQuestion(index, {
+                          options: event.target.value
+                            .split(",")
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                      placeholder="Option A, Option B, Option C"
+                      className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs"
+                    />
+                  </label>
+                )}
+
+                <label className="block text-xs text-slate-600">
+                  Rubric guidance (HR scoring criteria)
+                  <input
+                    value={String(question.rubric?.guidance ?? "")}
+                    disabled={Boolean(templateId) || busy}
+                    onChange={(event) =>
+                      updateQuestion(index, {
+                        rubric: { ...(question.rubric ?? {}), guidance: event.target.value },
+                      })
+                    }
+                    placeholder="What constitutes a strong, verifiable job-related response..."
+                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                </label>
               </div>
             ))}
 
@@ -770,7 +905,7 @@ export default function HrScreeningManager({
                   run("create_template", {
                     vacancy_id: vacancyId,
                     questions,
-                    rubric: {},
+                    rubric: { passing_score: 70 },
                   })
                 }
                 className="rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
@@ -782,29 +917,54 @@ export default function HrScreeningManager({
                 <p className="text-sm">
                   Draft template created: <strong>{templateId}</strong>
                 </p>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => run("publish_template", { template_id: templateId })}
-                  className="rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-                >
-                  Publish template
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    if (window.confirm(`Send a screening invitation to ${candidateName || "this candidate"}?`)) {
-                      run("invite", {
-                        application_id: applicationId,
-                        template_id: templateId,
-                      });
-                    }
-                  }}
-                  className="ml-2 rounded-md border border-blue-700 px-4 py-2 text-sm font-medium text-blue-700 disabled:opacity-50"
-                >
-                  Invite candidate
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => run("publish_template", { template_id: templateId })}
+                    className="rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                  >
+                    Publish template
+                  </button>
+                  {!confirmInvite ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setConfirmInvite(true)}
+                      className="rounded-md border border-blue-700 px-4 py-2 text-sm font-medium text-blue-700 disabled:opacity-50"
+                    >
+                      Invite candidate
+                    </button>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5">
+                      <span className="text-xs font-medium text-amber-900">
+                        Send screening invite to {candidateName || "this candidate"}?
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setConfirmInvite(false);
+                          void run("invite", {
+                            application_id: applicationId,
+                            template_id: templateId,
+                          });
+                        }}
+                        className="rounded bg-blue-700 px-2.5 py-1 text-xs font-semibold text-white"
+                      >
+                        Confirm invite
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setConfirmInvite(false)}
+                        className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
