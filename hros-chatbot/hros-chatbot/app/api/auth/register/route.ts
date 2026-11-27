@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyCaptcha } from "@/lib/captcha";
+import { getHrosApiBase, hasDirectPostgresConfig } from "@/lib/hros-backend-url";
 import { handleMockAuthRegister } from "@/lib/hros-mock-backend";
 
 export async function POST(request: NextRequest) {
@@ -55,7 +56,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const apiBase = process.env.HROS_API_URL?.trim() || "";
+    const apiBase = getHrosApiBase();
     if (apiBase) {
       try {
         if (captchaToken && !String(captchaToken).startsWith("local.")) {
@@ -110,8 +111,16 @@ export async function POST(request: NextRequest) {
         }
 
         return NextResponse.json(result, { status: backendResponse.status });
-      } catch {
-        // Fall through to in-memory registration when external backend is unreachable.
+      } catch (backendErr) {
+        console.error("HROS API register request failed:", backendErr);
+        if (!hasDirectPostgresConfig()) {
+          return NextResponse.json(
+            {
+              error: `Unable to reach the HROS backend at ${apiBase}. Make sure Docker Compose (api & db) is running.`,
+            },
+            { status: 503 }
+          );
+        }
       }
     }
 

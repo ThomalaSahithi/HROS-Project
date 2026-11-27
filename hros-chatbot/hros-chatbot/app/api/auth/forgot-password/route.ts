@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getHrosApiBase } from "@/lib/hros-backend-url";
 import { handleMockForgotPassword } from "@/lib/hros-mock-backend";
 
 export async function POST(request: NextRequest) {
@@ -13,7 +14,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiBase = process.env.HROS_API_URL?.trim() || "";
+    const apiBase = getHrosApiBase();
     if (apiBase) {
       try {
         const backendResponse = await fetch(

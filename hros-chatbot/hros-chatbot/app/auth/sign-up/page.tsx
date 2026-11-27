@@ -1,12 +1,12 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { SignUpForm } from "@/components/sign-up-form";
-import { generateCaptcha } from "@/lib/captcha";
+import { getInitialCaptcha } from "@/lib/hros-backend-url";
 
 export const dynamic = "force-dynamic";
 
-export default function Page() {
-  const initialCaptcha = generateCaptcha();
+export default async function Page() {
+  const initialCaptcha = await getInitialCaptcha();
 
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-slate-100 text-slate-900">

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyCaptcha } from "@/lib/captcha";
+import { getHrosApiBase, hasDirectPostgresConfig } from "@/lib/hros-backend-url";
 import { handleMockAuthLogin } from "@/lib/hros-mock-backend";
 
 function isHttpsRequest(request: NextRequest): boolean {
@@ -54,7 +55,7 @@ export async function POST(request: NextRequest) {
     let resolvedRole: string = normalizedHint === "admin" ? "admin" : "candidate";
     let redirectTo = normalizedHint === "admin" ? "/recruiter" : "/candidate";
 
-    const apiBase = process.env.HROS_API_URL?.trim() || "";
+    const apiBase = getHrosApiBase();
 
     if (apiBase && !captchaTok.startsWith("local.")) {
       try {
@@ -151,12 +152,28 @@ export async function POST(request: NextRequest) {
             { status: 401 }
           );
         }
-      } catch {
-        // Fall through to local signed-token auth when external backend is unavailable.
+      } catch (backendErr) {
+        console.error("HROS API login request failed:", backendErr);
+        if (!hasDirectPostgresConfig()) {
+          return NextResponse.json(
+            {
+              error: `Unable to reach the HROS backend at ${apiBase}. Make sure Docker Compose (api & db) is running.`,
+            },
+            { status: 503 }
+          );
+        }
       }
     }
 
     if (!token) {
+      if (!hasDirectPostgresConfig()) {
+        return NextResponse.json(
+          {
+            error: `Captcha session expired or backend at ${apiBase || "http://127.0.0.1:8000"} is unreachable. Please click Refresh on Captcha and try again.`,
+          },
+          { status: 400 }
+        );
+      }
       if (!verifyCaptcha(captchaTok, captchaAnswer)) {
         return NextResponse.json(
           { error: "Invalid captcha. Please try again." },

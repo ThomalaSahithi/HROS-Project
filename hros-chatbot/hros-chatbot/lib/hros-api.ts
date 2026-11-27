@@ -2,13 +2,13 @@ import "server-only";
 
 import { cookies, headers } from "next/headers";
 import { handleMockApiRequest } from "./hros-mock-backend";
-
-const API_BASE = process.env.HROS_API_URL?.trim() || "";
+import { getHrosApiBase } from "./hros-backend-url";
 
 export async function hrosFetch(
   path: string,
   init: RequestInit = {},
 ): Promise<Response> {
+  const API_BASE = getHrosApiBase();
   const cookieStore = await cookies();
   const headerStore = await headers();
   const authHeader = headerStore.get("authorization");
