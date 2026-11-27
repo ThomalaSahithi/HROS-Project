@@ -69,6 +69,7 @@ class InterviewSlotItem(BaseModel):
     location: str | None = Field(default=None, max_length=500)
     interview_round: str = Field(default="Technical & Clinical Interview", min_length=1, max_length=120)
     candidate_message: str | None = Field(default=None, max_length=2000)
+    timezone: str = Field(default="UTC", min_length=1, max_length=64)
 
 
 class InterviewSlotPropose(BaseModel):

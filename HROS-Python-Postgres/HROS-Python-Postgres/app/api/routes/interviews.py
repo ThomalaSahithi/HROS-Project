@@ -28,10 +28,15 @@ def _ensure_slots_table(db: Session) -> None:
             meeting_link text,
             location text,
             candidate_message text,
+            timezone text NOT NULL DEFAULT 'UTC',
             status text NOT NULL DEFAULT 'available',
             booked_interview_id uuid REFERENCES hros_interviews(id) ON DELETE SET NULL,
             created_at timestamptz NOT NULL DEFAULT now()
         )
+    """))
+    db.execute(text("""
+        ALTER TABLE interview_proposed_slots
+        ADD COLUMN IF NOT EXISTS timezone text NOT NULL DEFAULT 'UTC'
     """))
 
 
@@ -150,7 +155,7 @@ def list_interview_slots(
     rows = db.execute(text(f"""
         SELECT s.id, s.application_id, s.interview_round, s.scheduled_at,
                s.duration_minutes, s.interview_mode, s.meeting_link, s.location,
-               s.candidate_message, s.status, s.booked_interview_id, s.created_at,
+               s.candidate_message, s.timezone, s.status, s.booked_interview_id, s.created_at,
                j.title AS job_title, j.department, c.full_name AS candidate_name
         FROM interview_proposed_slots s
         JOIN applications a ON a.id = s.application_id
@@ -190,16 +195,16 @@ def propose_interview_slots(
                 INSERT INTO interview_proposed_slots (
                     id, application_id, hospital_id, proposed_by,
                     interview_round, scheduled_at, duration_minutes,
-                    interview_mode, meeting_link, location, candidate_message, status
+                    interview_mode, meeting_link, location, candidate_message, timezone, status
                 )
                 VALUES (
                     :id, :aid, :hid, :uid,
                     :round, :at, :duration,
-                    :mode, :link, :location, :msg, 'available'
+                    :mode, :link, :location, :msg, :tz, 'available'
                 )
                 RETURNING id, application_id, interview_round, scheduled_at,
                           duration_minutes, interview_mode, meeting_link,
-                          location, candidate_message, status, created_at
+                          location, candidate_message, timezone, status, created_at
             """), {
                 "id": sid,
                 "aid": payload.application_id,
@@ -212,6 +217,7 @@ def propose_interview_slots(
                 "link": slot.meeting_link,
                 "location": slot.location,
                 "msg": slot.candidate_message,
+                "tz": (slot.timezone or "UTC").strip() or "UTC",
             }).mappings().first()
             created.append(dict(row))
 

@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS interview_proposed_slots (
     interview_round text NOT NULL DEFAULT 'Technical & Clinical Interview',
     scheduled_at timestamptz NOT NULL,
     duration_minutes integer NOT NULL DEFAULT 45,
+    timezone text NOT NULL DEFAULT 'UTC',
     interview_mode text NOT NULL DEFAULT 'online',
     meeting_link text,
     location text,

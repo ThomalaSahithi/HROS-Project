@@ -2355,21 +2355,99 @@ async function dispatchMockApiRequest(
       );
     }
 
+    const missingRequired = screening.questions.filter(
+      (q) => q.required && !String(screening.answers[q.id] ?? "").trim()
+    );
+    if (missingRequired.length > 0) {
+      screening.status = "incomplete";
+      screening.evaluation = {
+        status: "incomplete",
+        decision: "incomplete",
+        overall_score: null,
+        answered_count: answeredCount,
+        question_count: screening.questions.length,
+        summary: `Incomplete screening (${missingRequired.length} required response(s) missing). Incomplete responses are never scored as zero.`,
+        review_items: missingRequired.map((q) => ({
+          question_id: q.id,
+          question: q.text,
+          candidate_answer: "(Not answered)",
+          evidence_excerpt: null,
+          score: null,
+          max_score: q.max_score ?? 5,
+          answer_preserved: true,
+          human_review_required: true,
+          reason: "Required screening prompt has not been answered yet.",
+        })),
+      };
+      return json({ success: true, screening_id: screening.id, evaluation: screening.evaluation });
+    }
+
+    const strengths: Array<Record<string, unknown>> = [];
+    const concerns: Array<Record<string, unknown>> = [];
     const reviewItems = screening.questions.map((q) => {
       const answer = String(screening.answers[q.id] ?? "").trim();
       const maxScore = q.max_score ?? 5;
-      const itemScore = answer.length > 40 ? maxScore : answer.length > 0 ? Math.round(maxScore * 0.8 * 10) / 10 : 0;
+      const excerpt = answer ? (answer.length > 240 ? `${answer.slice(0, 237)}...` : answer) : null;
+      let itemScore = 0;
+      let reason = "Evaluated against structured screening rubric; original candidate response preserved.";
+      const lower = answer.toLowerCase();
+
+      if (!answer) {
+        itemScore = 0;
+        reason = "No response provided for this optional prompt.";
+      } else if (q.answer_type === "yes_no") {
+        itemScore = ["yes", "y", "true", "1"].includes(lower) ? maxScore : Math.round(maxScore * 0.2 * 10) / 10;
+        reason = `Deterministic yes/no rubric score based on candidate answer "${answer}".`;
+      } else if (q.answer_type === "numeric") {
+        const num = Number(answer);
+        if (Number.isFinite(num) && num >= 0) {
+          itemScore = num >= 3 ? maxScore : Math.round(maxScore * Math.max(0.25, num / 3) * 10) / 10;
+          reason = `Deterministic numeric rubric evaluation for value ${num}.`;
+        } else {
+          itemScore = 0;
+          reason = "Numeric response could not be parsed; HR review required.";
+        }
+      } else if (q.answer_type === "multiple_choice") {
+        const idx = (q.options ?? []).findIndex((o) => o.trim().toLowerCase() === lower);
+        itemScore = idx >= 0 ? maxScore : Math.round(maxScore * 0.6 * 10) / 10;
+        reason = "Evaluated against configured multiple-choice rubric options.";
+      } else {
+        itemScore =
+          answer.length >= 60
+            ? maxScore
+            : answer.length >= 25
+            ? Math.round(maxScore * 0.8 * 10) / 10
+            : Math.round(maxScore * 0.5 * 10) / 10;
+        reason =
+          "Advisory free-text rubric score with verbatim response excerpt; HR verification recommended.";
+      }
+
+      if (answer && maxScore > 0) {
+        if (itemScore >= maxScore * 0.8) {
+          strengths.push({
+            question_id: q.id,
+            evidence_excerpt: excerpt,
+            reason,
+          });
+        } else if (itemScore < maxScore * 0.5) {
+          concerns.push({
+            question_id: q.id,
+            evidence_excerpt: excerpt,
+            reason,
+          });
+        }
+      }
+
       return {
         question_id: q.id,
         question: q.text,
         candidate_answer: answer || "(Not answered)",
+        evidence_excerpt: excerpt,
         score: itemScore,
         max_score: maxScore,
         answer_preserved: true,
-        human_review_required: q.answer_type === "long_text" || !answer,
-        reason: answer
-          ? "Evaluated against structured screening rubric; original candidate response preserved."
-          : "No response provided for this prompt.",
+        human_review_required: q.answer_type === "long_text" || q.answer_type === "short_text" || !answer,
+        reason,
       };
     });
 
@@ -2385,6 +2463,8 @@ async function dispatchMockApiRequest(
       answered_count: answeredCount,
       question_count: screening.questions.length,
       summary: `Evaluated ${answeredCount} of ${screening.questions.length} responses (${overallScore}% rubric alignment). Advisory score only — HR review required.`,
+      strengths,
+      concerns,
       review_items: reviewItems,
     };
 
@@ -2449,12 +2529,24 @@ async function dispatchMockApiRequest(
   if (screeningRespMatch && method === "PUT") {
     const screening = store.screenings.find((s) => s.id === screeningRespMatch[1]);
     if (!screening) return json({ detail: "Screening not found." }, 404);
-    const answers = (body.answers as Record<string, string>) ?? {};
-    screening.answers = answers;
+    if (
+      screening.status === "submitted" ||
+      screening.status === "completed" ||
+      screening.status === "needs_hr_review"
+    ) {
+      return json(
+        { detail: "Submitted screening answers are immutable; HR review or audited override is required." },
+        409
+      );
+    }
+    const previousAnswers = { ...(screening.answers ?? {}) };
+    const incoming = (body.answers as Record<string, string>) ?? {};
+    const mergedAnswers = { ...previousAnswers, ...incoming };
+    screening.answers = mergedAnswers;
     const submit = body.submit === true;
     if (submit) {
       const missingRequired = screening.questions.some(
-        (q) => q.required && !String(answers[q.id] ?? "").trim(),
+        (q) => q.required && !String(mergedAnswers[q.id] ?? "").trim(),
       );
       if (missingRequired) {
         screening.status = "incomplete";
@@ -2465,6 +2557,21 @@ async function dispatchMockApiRequest(
     } else {
       screening.status = "in_progress";
     }
+    store.auditLogs.unshift({
+      id: crypto.randomUUID(),
+      entity_type: "screening",
+      entity_id: screening.id,
+      application_id: screening.application_id,
+      action: submit ? "responses_submitted" : "responses_saved",
+      actor_name: user.fullName,
+      actor_role: user.role,
+      reason: submit
+        ? "Candidate submitted screening responses (verbatim answers preserved)."
+        : "Candidate saved screening progress.",
+      before_state: { answers: previousAnswers },
+      after_state: { status: screening.status, answers: mergedAnswers },
+      created_at: new Date().toISOString(),
+    });
     return json({ success: true, status: screening.status, screening_id: screening.id });
   }
 

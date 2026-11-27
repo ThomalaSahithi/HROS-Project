@@ -785,12 +785,44 @@ def update_screening(screening_id: UUID, payload: ScreeningAnswers, db: Session=
     if not row: raise HTTPException(404,"Screening not found")
     app=assert_application_access(db,row["application_id"],principal)
     if row["status"] in {"submitted","completed","needs_hr_review"}: raise HTTPException(409,"Submitted answers are immutable; create a correction/audit request")
-    merged={**(row["answers"] or {}),**payload.answers}
+    previous_answers=row["answers"] or {}
+    merged={**previous_answers,**payload.answers}
     status="submitted" if payload.submit else "in_progress"
     eval_result=evaluate_answers(row["questions"],merged) if payload.submit else None
-    if payload.submit and eval_result["status"]=="incomplete": status="incomplete"
-    db.execute(text("UPDATE candidate_screenings SET answers=CAST(:answers AS jsonb),status=:status,submitted_at=CASE WHEN :submit THEN now() ELSE submitted_at END,evaluation=CAST(:evaluation AS jsonb) WHERE id=:id"), {"answers":json.dumps(merged),"status":status,"submit":payload.submit,"evaluation":json.dumps(eval_result) if eval_result else None,"id":screening_id}); db.commit()
-    return {"screening_id":str(screening_id),"status":status,"evaluation":eval_result}
+    if payload.submit and eval_result and eval_result.get("status")=="incomplete": status="incomplete"
+    db.execute(text("""
+        UPDATE candidate_screenings
+        SET answers=CAST(:answers AS jsonb),
+            status=:status,
+            submitted_at=CASE WHEN :submit AND :status <> 'incomplete' THEN now() ELSE submitted_at END,
+            evaluated_at=CASE WHEN :submit AND :has_eval THEN now() ELSE evaluated_at END,
+            evaluation=CAST(:evaluation AS jsonb)
+        WHERE id=:id
+    """), {
+        "answers":json.dumps(merged),
+        "status":status,
+        "submit":payload.submit,
+        "has_eval":eval_result is not None,
+        "evaluation":json.dumps(eval_result) if eval_result else None,
+        "id":screening_id,
+    })
+    db.execute(text("""
+        INSERT INTO recruitment_audit_logs
+            (id, hospital_id, actor_user_id, entity_type, entity_id, action, before_state, after_state, reason)
+        VALUES
+            (gen_random_uuid(), :hid, :uid, 'screening', :sid, :action,
+             CAST(:before AS jsonb), CAST(:after AS jsonb), :reason)
+    """), {
+        "hid": app["hospital_id"],
+        "uid": principal.user_id,
+        "sid": screening_id,
+        "action": "responses_submitted" if payload.submit else "responses_saved",
+        "before": json.dumps({"status": row["status"], "answers": previous_answers}),
+        "after": json.dumps({"status": status, "answers": merged}),
+        "reason": "Candidate submitted screening responses" if payload.submit else "Candidate saved screening progress",
+    })
+    db.commit()
+    return {"screening_id":str(screening_id),"status":status,"evaluation":eval_result if principal.is_hr else None}
 
 @router.post("/screenings/{screening_id}/evaluate")
 def evaluate_screening(screening_id: UUID, db: Session=Depends(get_db), principal: Principal=Depends(require_hr)):

@@ -1,15 +1,61 @@
 from typing import Any
 
 
+def _excerpt(answer: Any, max_len: int = 240) -> str:
+    text_val = str(answer).strip()
+    if len(text_val) <= max_len:
+        return text_val
+    return text_val[: max_len - 3].rstrip() + "..."
+
+
+def _resolve_points(question: dict[str, Any], answer: Any, maximum: float) -> float | None:
+    rubric = question.get("rubric") or {}
+    choice_scores = rubric.get("choice_scores") or rubric.get("scores") or {}
+    answer_type = str(question.get("answer_type") or "").strip().lower()
+    ans_str = str(answer).strip()
+
+    if ans_str in choice_scores:
+        return float(choice_scores[ans_str])
+
+    # Case-insensitive lookup for yes_no / multiple_choice rubrics
+    lower_map = {str(k).strip().lower(): v for k, v in choice_scores.items()}
+    if ans_str.lower() in lower_map:
+        return float(lower_map[ans_str.lower()])
+
+    # Deterministic numeric threshold rubric support
+    if answer_type == "numeric":
+        try:
+            numeric_val = float(ans_str)
+        except (TypeError, ValueError):
+            return None
+        min_val = rubric.get("min_value", rubric.get("target"))
+        if min_val is not None:
+            try:
+                threshold = float(min_val)
+                if threshold <= 0:
+                    return maximum if numeric_val >= threshold else 0.0
+                if numeric_val >= threshold:
+                    return maximum
+                if numeric_val >= threshold * 0.5:
+                    return round(maximum * 0.5, 2)
+                return 0.0
+            except (TypeError, ValueError):
+                return None
+
+    return None
+
+
 def evaluate_answers(
     questions: list[dict[str, Any]],
     answers: dict[str, Any],
 ) -> dict[str, Any]:
     """Produce an evidence-based screening report for HR review.
 
-    Objective rubric scores are calculated deterministically.
-    Free-text and unconfigured answers are never judged automatically.
-    This function never makes hiring decisions.
+    Objective rubric scores are calculated deterministically for yes/no,
+    multiple-choice, and numeric rubric questions. Free-text and unconfigured
+    answers are preserved verbatim with cited excerpts for HR review.
+    This function never makes hiring decisions and never scores incomplete
+    screenings as zero.
     """
     required_missing = []
     scored = []
@@ -42,46 +88,50 @@ def evaluate_answers(
             continue
 
         answered_count += 1
-        rubric = question.get("rubric") or {}
-        choice_scores = rubric.get("choice_scores") or {}
-        points = choice_scores.get(str(answer))
         maximum = float(question.get("max_score", 5))
+        excerpt = _excerpt(answer)
 
         if maximum <= 0:
             review_items.append({
                 "question_id": qid,
                 "reason": "Invalid maximum score configuration.",
+                "evidence_excerpt": excerpt,
             })
             scored.append({
                 "question_id": qid,
                 "status": "human_review_required",
                 "answer_preserved": True,
-            })
-            continue
-
-        if points is None:
-            review_items.append({
-                "question_id": qid,
-                "reason": "Answer requires HR assessment.",
-            })
-            scored.append({
-                "question_id": qid,
-                "status": "human_review_required",
-                "answer_preserved": True,
+                "evidence_excerpt": excerpt,
             })
             continue
 
         try:
-            raw_points = float(points)
+            raw_points = _resolve_points(question, answer, maximum)
         except (TypeError, ValueError):
             review_items.append({
                 "question_id": qid,
                 "reason": "Rubric score is not numeric.",
+                "evidence_excerpt": excerpt,
             })
             scored.append({
                 "question_id": qid,
                 "status": "human_review_required",
                 "answer_preserved": True,
+                "evidence_excerpt": excerpt,
+            })
+            continue
+
+        if raw_points is None:
+            review_items.append({
+                "question_id": qid,
+                "reason": "Answer requires HR assessment.",
+                "evidence_excerpt": excerpt,
+            })
+            scored.append({
+                "question_id": qid,
+                "status": "human_review_required",
+                "answer_preserved": True,
+                "evidence_excerpt": excerpt,
             })
             continue
 
@@ -89,11 +139,13 @@ def evaluate_answers(
             review_items.append({
                 "question_id": qid,
                 "reason": "Rubric score is outside the configured range.",
+                "evidence_excerpt": excerpt,
             })
             scored.append({
                 "question_id": qid,
                 "status": "human_review_required",
                 "answer_preserved": True,
+                "evidence_excerpt": excerpt,
             })
             continue
 
@@ -105,6 +157,8 @@ def evaluate_answers(
             "score": round(raw_points, 2),
             "max_score": round(maximum, 2),
             "status": "deterministic_rubric",
+            "answer_preserved": True,
+            "evidence_excerpt": excerpt,
         }
         scored.append(item)
 
@@ -112,12 +166,14 @@ def evaluate_answers(
             strengths.append({
                 "question_id": qid,
                 "message": "Strong result under the configured objective rubric.",
+                "evidence_excerpt": excerpt,
             })
         elif raw_points < maximum * 0.5:
             concerns.append({
                 "question_id": qid,
                 "type": "low_rubric_score",
                 "message": "This answer received a low score under the configured rubric and needs HR review.",
+                "evidence_excerpt": excerpt,
             })
 
     if required_missing:

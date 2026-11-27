@@ -71,40 +71,101 @@ def _credential_records(candidate: dict[str, Any], keys: tuple[str, ...]) -> lis
     return records
 
 
+def _skill_tokens(value: str) -> set[str]:
+    return {tok for tok in _normalise(value).split() if len(tok) >= 2}
+
+
 def _match_skill(
     requirement: str,
     candidate: dict[str, Any],
 ) -> dict[str, Any]:
+    req_norm = _normalise(requirement)
     required = _canonical_skill(requirement)
+    req_tokens = _skill_tokens(requirement)
+    approx_candidate: dict[str, Any] | None = None
 
     for skill in _as_list(candidate.get("skills")):
         name = _record_value(skill)
-
-        if not name or _canonical_skill(name) != required:
+        if not name:
             continue
 
-        if isinstance(skill, dict):
+        skill_norm = _normalise(name)
+        skill_canonical = _canonical_skill(name)
+
+        match_type: str | None = None
+        if skill_norm == req_norm:
+            match_type = "exact"
+        elif skill_canonical == required:
+            match_type = "alias"
+
+        if match_type in ("exact", "alias"):
+            if isinstance(skill, dict):
+                return {
+                    "found": True,
+                    "match_type": match_type,
+                    "evidence": skill.get("evidence"),
+                    "evidence_type": skill.get("evidence_type"),
+                    "evidence_source": skill.get("evidence_source"),
+                    "verification_status": skill.get(
+                        "verification_status", "unverified"
+                    ),
+                    "matched_name": name,
+                }
+
             return {
                 "found": True,
-                "evidence": skill.get("evidence"),
-                "evidence_type": skill.get("evidence_type"),
-                "evidence_source": skill.get("evidence_source"),
-                "verification_status": skill.get(
-                    "verification_status", "unverified"
-                ),
+                "match_type": match_type,
+                "evidence": None,
+                "evidence_type": None,
+                "evidence_source": None,
+                "verification_status": "unverified",
                 "matched_name": name,
             }
 
-        return {
-            "found": True,
-            "evidence": None,
-            "evidence_type": None,
-            "evidence_source": None,
-            "verification_status": "unverified",
-            "matched_name": name,
-        }
+        # Check approximate / related skill match without labeling it as exact
+        if approx_candidate is None and req_norm and skill_norm:
+            skill_tokens = _skill_tokens(name)
+            overlap = req_tokens & skill_tokens
+            is_substring = (
+                len(req_norm) >= 4
+                and len(skill_norm) >= 4
+                and (req_norm in skill_norm or skill_norm in req_norm)
+            )
+            has_token_overlap = bool(overlap) and (
+                len(overlap) / max(len(req_tokens), len(skill_tokens), 1) >= 0.5
+            )
+            if is_substring or has_token_overlap:
+                if isinstance(skill, dict):
+                    approx_candidate = {
+                        "found": False,
+                        "approximate": True,
+                        "match_type": "approximate",
+                        "evidence": skill.get("evidence"),
+                        "evidence_type": skill.get("evidence_type"),
+                        "evidence_source": skill.get("evidence_source"),
+                        "verification_status": skill.get(
+                            "verification_status", "unverified"
+                        ),
+                        "matched_name": name,
+                        "reason": f"Approximate related skill found ('{name}'); requires HR verification rather than exact match",
+                    }
+                else:
+                    approx_candidate = {
+                        "found": False,
+                        "approximate": True,
+                        "match_type": "approximate",
+                        "evidence": None,
+                        "evidence_type": None,
+                        "evidence_source": None,
+                        "verification_status": "unverified",
+                        "matched_name": name,
+                        "reason": f"Approximate related skill found ('{name}'); requires HR verification rather than exact match",
+                    }
 
-    return {"found": False}
+    if approx_candidate is not None:
+        return approx_candidate
+
+    return {"found": False, "match_type": "none"}
 
 
 def _match_experience(
@@ -143,6 +204,7 @@ def _match_experience(
 
     return {
         "found": True,
+        "match_type": "exact",
         "actual_years": actual,
         "required_years": required,
         "verification_status": (
@@ -151,8 +213,6 @@ def _match_experience(
             else "unverified"
         ),
     }
-
-
 
 
 def _match_qualification(
@@ -193,14 +253,19 @@ def _match_qualification(
             normalized_requirement
             and normalized_requirement in normalized_source
         ):
+            match_type = (
+                "exact"
+                if normalized_requirement == normalized_source
+                else "alias"
+            )
             return {
                 "found": True,
+                "match_type": match_type,
                 "evidence": source,
                 "verification_status": "unverified",
             }
 
-    return {"found": False}
-
+    return {"found": False, "match_type": "none"}
 
 
 def _match_credential(
@@ -217,13 +282,38 @@ def _match_credential(
             if isinstance(record, dict):
                 status = record.get("verification_status", "unverified")
 
+            match_type = (
+                "exact"
+                if _normalise(value) == _normalise(requirement)
+                else "alias"
+            )
             return {
                 "found": True,
+                "match_type": match_type,
                 "evidence": value,
                 "verification_status": status,
             }
 
-    return {"found": False}
+    return {"found": False, "match_type": "none"}
+
+
+def _component_bucket(requirement_type: str, mandatory: bool) -> str:
+    if requirement_type == "skill":
+        return "mandatory_skills" if mandatory else "preferred_skills"
+    if requirement_type in ("experience_years", "experience"):
+        return "experience"
+    if requirement_type in ("qualification", "education"):
+        return "qualifications"
+    if requirement_type in (
+        "certification",
+        "certificate",
+        "license",
+        "licence",
+        "registration",
+        "professional_registration",
+    ):
+        return "certifications"
+    return "mandatory_skills" if mandatory else "preferred_skills"
 
 
 def calculate_match(
@@ -233,6 +323,7 @@ def calculate_match(
     """
     Deterministic, explainable matching based on resume evidence.
 
+    Distinguishes exact, alias, and approximate skill matches.
     A match means evidence was found in the supplied candidate data.
     It does not establish professional competence or credential validity.
     Protected characteristics are not used.
@@ -240,6 +331,15 @@ def calculate_match(
 
     possible = 0.0
     earned = 0.0
+
+    bucket_possible: dict[str, float] = {
+        "mandatory_skills": 0.0,
+        "preferred_skills": 0.0,
+        "experience": 0.0,
+        "qualifications": 0.0,
+        "certifications": 0.0,
+    }
+    bucket_earned: dict[str, float] = {k: 0.0 for k in bucket_possible}
 
     matched = []
     missing = []
@@ -265,7 +365,9 @@ def calculate_match(
             )
             weight = 0.0
 
+        bucket = _component_bucket(requirement_type, mandatory)
         possible += weight
+        bucket_possible[bucket] += weight
 
         if not value:
             partial.append({
@@ -318,13 +420,14 @@ def calculate_match(
                 "reason": f"Unsupported requirement type: {requirement_type}",
             }
 
-        
         if result.get("found"):
             earned += weight
+            bucket_earned[bucket] += weight
 
             verification_status = result.get(
                 "verification_status", "unverified"
             )
+            match_type = result.get("match_type", "exact")
 
             if requirement_type in ("experience_years", "experience"):
                 display_requirement = (
@@ -342,6 +445,7 @@ def calculate_match(
                 "type": requirement_type,
                 "mandatory": mandatory,
                 "weight": weight,
+                "match_type": match_type,
                 "evidence": result.get("evidence"),
                 "matched_name": result.get("matched_name"),
                 "evidence_type": result.get("evidence_type"),
@@ -355,6 +459,28 @@ def calculate_match(
                     f"{display_requirement}"
                 )
 
+        elif result.get("approximate"):
+            # Award bounded partial credit (60%) for approximate skill matches; never label as exact
+            partial_weight = round(weight * 0.6, 4)
+            earned += partial_weight
+            bucket_earned[bucket] += partial_weight
+
+            item = {
+                "requirement": value,
+                "type": requirement_type,
+                "mandatory": mandatory,
+                "weight": weight,
+                "match_type": "approximate",
+                "matched_name": result.get("matched_name"),
+                "evidence": result.get("evidence"),
+                "verification_status": result.get("verification_status", "unverified"),
+                "reason": result.get("reason", "Approximate skill match; requires HR verification"),
+            }
+            partial.append(item)
+            warnings.append(
+                f"Approximate skill match (not exact) for {value}: matched '{result.get('matched_name')}'"
+            )
+
         else:
             reason = result.get(
                 "reason",
@@ -365,6 +491,7 @@ def calculate_match(
                 "requirement": value,
                 "type": requirement_type,
                 "weight": weight,
+                "match_type": "none",
                 "reason": reason,
             }
 
@@ -378,20 +505,28 @@ def calculate_match(
                     f"Could not assess {requirement_type}: {value}. {reason}"
                 )
 
-
     coverage = earned / possible * 100 if possible else 0.0
 
     if not _as_list(candidate.get("skills")):
         warnings.append("No extracted skills are available")
 
+    component_scores: dict[str, Any] = {
+        "requirements_covered": round(coverage, 2),
+        "requirements_total_weight": possible,
+        "requirements_earned_weight": round(earned, 2),
+    }
+    for key in bucket_possible:
+        if bucket_possible[key] > 0:
+            component_scores[key] = round(
+                (bucket_earned[key] / bucket_possible[key]) * 100, 2
+            )
+        else:
+            component_scores[key] = None
+
     return {
         "algorithm_version": ALGORITHM_VERSION,
         "score": round(coverage, 2),
-        "component_scores": {
-            "requirements_covered": round(coverage, 2),
-            "requirements_total_weight": possible,
-            "requirements_earned_weight": earned,
-        },
+        "component_scores": component_scores,
         "matched_requirements": matched,
         "missing_mandatory": missing,
         "partial_or_unknown": partial,
