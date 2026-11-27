@@ -50,7 +50,7 @@ class HumanDecision(BaseModel):
 
 class CandidateProfileFieldPatch(BaseModel):
     field: Literal["qualifications", "experience_years", "skills", "certifications"]
-    action: Literal["confirm", "correct", "reject"]
+    action: Literal["confirm", "verify", "correct", "reject"]
     value: Any = None
     reason: str = Field(default="HR verification review", min_length=3, max_length=1000)
 

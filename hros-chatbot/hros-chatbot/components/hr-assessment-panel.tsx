@@ -72,8 +72,10 @@ type Props = {
   humanDecision: {
     decision: string;
     reason: string;
-    decided_at: string;
-    decided_by: string;
+    decided_at?: string | null;
+    decided_by?: string | null;
+    recorded_at?: string | null;
+    recorded_by?: string | null;
   } | null;
   auditLogs: AuditLogEntry[];
 };
@@ -89,6 +91,13 @@ function formatFieldValue(val: unknown): string {
   if (val === null || val === undefined || val === "") return "Not provided";
   if (Array.isArray(val)) return val.map((v) => String(v)).join(", ") || "None";
   return String(val);
+}
+
+function formatSafeTimestamp(val: string | null | undefined): string {
+  if (!val) return "Just recorded";
+  const parsed = new Date(val);
+  if (Number.isNaN(parsed.getTime())) return "Just recorded";
+  return parsed.toLocaleString();
 }
 
 const FIELD_LABELS: Record<string, string> = {
@@ -392,10 +401,11 @@ export default function HrAssessmentPanel({
           </div>
           {humanDecision ? (
             <div className="mt-3 space-y-1 text-sm text-emerald-950">
-              <p className="font-bold capitalize">{humanDecision.decision.replaceAll("_", " ")}</p>
+              <p className="font-bold capitalize">{(humanDecision.decision || "Recorded").replaceAll("_", " ")}</p>
               <p className="text-xs text-emerald-900">{humanDecision.reason}</p>
               <p className="text-xs text-emerald-700">
-                By {humanDecision.decided_by} · {new Date(humanDecision.decided_at).toLocaleString()}
+                By {humanDecision.decided_by || humanDecision.recorded_by || "HR Manager"} ·{" "}
+                {formatSafeTimestamp(humanDecision.decided_at || humanDecision.recorded_at)}
               </p>
             </div>
           ) : (
@@ -620,12 +630,12 @@ export default function HrAssessmentPanel({
                     {entry.action.replaceAll("_", " ").replace(/\b\w/g, (l) => l.toUpperCase())}
                   </span>
                   <span className="text-xs text-slate-500">
-                    {new Date(entry.created_at).toLocaleString()}
+                    {formatSafeTimestamp(entry.created_at)}
                   </span>
                 </div>
                 <p className="mt-1 text-slate-700">{entry.reason}</p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Actor: {entry.actor_name} ({entry.actor_role}) · Scope: {entry.entity_type}
+                  Actor: {entry.actor_name || "HR Manager"} ({entry.actor_role || "hr"}) · Scope: {entry.entity_type}
                 </p>
               </li>
             ))}

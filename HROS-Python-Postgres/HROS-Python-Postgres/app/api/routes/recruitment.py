@@ -454,6 +454,26 @@ def candidate_profile(application_id: UUID, db: Session=Depends(get_db), princip
     return {"status":row["status"],"profile":row["extracted_json"],"warnings":row["warnings"] or [],"processed_at":row["processed_at"]}
 
 
+def _get_actor_display_name(db: Session, user_id: UUID) -> str:
+    row = db.execute(
+        text("""
+            SELECT COALESCE(
+                NULLIF(btrim(hp.full_name), ''),
+                NULLIF(btrim(c.full_name), ''),
+                uc.email,
+                'HR Manager'
+            ) AS display_name
+            FROM user_profiles up
+            LEFT JOIN hr_profiles hp ON hp.user_id = up.user_id
+            LEFT JOIN candidates c ON c.user_id = up.user_id
+            LEFT JOIN user_credentials uc ON uc.user_id = up.user_id
+            WHERE up.user_id = :uid
+        """),
+        {"uid": user_id},
+    ).mappings().first()
+    return (row["display_name"] if row and row.get("display_name") else "HR Manager")
+
+
 @router.patch("/applications/{application_id}/candidate-profile")
 def patch_candidate_profile_provenance(
     application_id: UUID,
@@ -462,6 +482,11 @@ def patch_candidate_profile_provenance(
     principal: Principal = Depends(require_hr),
 ):
     app_row = assert_application_access(db, application_id, principal, allow_candidate=False)
+    actor_name = _get_actor_display_name(db, principal.user_id)
+
+    effective_action = payload.action
+    if effective_action == "verify":
+        effective_action = "correct" if payload.value is not None else "confirm"
 
     latest = db.execute(
         text("""
@@ -478,6 +503,10 @@ def patch_candidate_profile_provenance(
     before_val = None
     now_iso = datetime.now(timezone.utc).isoformat()
 
+    normalized_value = payload.value
+    if effective_action == "correct" and payload.field in {"skills", "certifications"} and isinstance(payload.value, str):
+        normalized_value = [s.strip() for s in payload.value.split(",") if s.strip()]
+
     if latest:
         extracted = latest["extracted_json"]
         if isinstance(extracted, str):
@@ -491,24 +520,30 @@ def patch_candidate_profile_provenance(
         originals = dict(extracted.get("original_extracted_values") or {})
 
         before_val = profile_obj.get(payload.field)
+        if before_val is None and payload.field == "qualifications":
+            before_val = profile_obj.get("education")
         if payload.field not in originals:
             originals[payload.field] = before_val
 
         new_val = before_val
-        if payload.action == "correct":
-            new_val = payload.value
+        if effective_action == "correct":
+            new_val = normalized_value
             profile_obj[payload.field] = new_val
-        elif payload.action == "reject":
+        elif effective_action == "reject":
             new_val = [] if payload.field in {"skills", "certifications"} else None
             profile_obj[payload.field] = new_val
 
         provenance[payload.field] = {
-            "source": "hr_verified" if payload.action in {"confirm", "correct"} else "hr_rejected",
-            "action": payload.action,
-            "verified_by": str(principal.user_id),
+            "source": "hr_verified" if effective_action in {"confirm", "correct"} else "hr_rejected",
+            "action": effective_action,
+            "verified_by": actor_name,
+            "verified_by_user_id": str(principal.user_id),
             "verified_at": now_iso,
+            "notes": payload.reason,
             "reason": payload.reason,
+            "original_extracted": originals[payload.field],
             "original_value": originals[payload.field],
+            "value": new_val,
             "current_value": new_val,
         }
         extracted["profile"] = profile_obj
@@ -520,14 +555,14 @@ def patch_candidate_profile_provenance(
             {"data": json.dumps(extracted, default=str), "pid": latest["parse_id"]},
         )
 
-    if payload.field == "qualifications" and payload.action == "correct" and isinstance(payload.value, str):
+    if payload.field == "qualifications" and effective_action == "correct" and isinstance(normalized_value, str):
         db.execute(
             text("UPDATE candidates SET qualifications = :val WHERE id = :cid"),
-            {"val": payload.value.strip(), "cid": app_row["candidate_id"]},
+            {"val": normalized_value.strip(), "cid": app_row["candidate_id"]},
         )
-    elif payload.field == "experience_years" and payload.action == "correct":
+    elif payload.field == "experience_years" and effective_action == "correct":
         try:
-            exp_num = float(payload.value)
+            exp_num = float(normalized_value)
             db.execute(
                 text("UPDATE candidates SET experience_years = :val WHERE id = :cid"),
                 {"val": exp_num, "cid": app_row["candidate_id"]},
@@ -554,7 +589,7 @@ def patch_candidate_profile_provenance(
             "uid": principal.user_id,
             "aid": application_id,
             "before": json.dumps({payload.field: before_val}, default=str),
-            "after": json.dumps({"field": payload.field, "action": payload.action, "value": payload.value}, default=str),
+            "after": json.dumps({"field": payload.field, "action": effective_action, "value": normalized_value}, default=str),
             "reason": payload.reason,
         },
     )
@@ -563,7 +598,7 @@ def patch_candidate_profile_provenance(
         "success": True,
         "application_id": str(application_id),
         "field": payload.field,
-        "action": payload.action,
+        "action": effective_action,
         "matches_marked_stale": True,
     }
 
@@ -900,16 +935,21 @@ def override_screening_evaluation(
         k: v for k, v in prev_eval.items() if k != "hr_override"
     }
 
+    actor_name = _get_actor_display_name(db, principal.user_id)
     hr_override = {
         "overridden_score": payload.overridden_score,
         "overridden_outcome": payload.overridden_outcome,
         "reason": payload.reason,
-        "overridden_by": str(principal.user_id),
+        "overridden_by": actor_name,
+        "overridden_by_user_id": str(principal.user_id),
         "overridden_at": datetime.now(timezone.utc).isoformat(),
     }
 
     updated_eval = {
         **prev_eval,
+        "status": "completed",
+        "decision": payload.overridden_outcome,
+        "human_review_required": False,
         "original_evaluation": original_snapshot,
         "hr_override": hr_override,
     }

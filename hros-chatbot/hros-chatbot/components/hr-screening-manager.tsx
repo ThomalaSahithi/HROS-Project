@@ -181,7 +181,15 @@ function StructuredData({
     </div>
   );
 }
-function ScreeningEvaluation({ value }: { value: unknown }) {
+function ScreeningEvaluation({
+  value,
+  hrOverride,
+  screeningStatus,
+}: {
+  value: unknown;
+  hrOverride?: ScreeningOverride | null;
+  screeningStatus?: string;
+}) {
   const record = asRecord(value);
 
   if (!record) {
@@ -196,8 +204,29 @@ function ScreeningEvaluation({ value }: { value: unknown }) {
         ? record.evaluation_items
         : [];
 
-  const status = String(record.status ?? "Evaluation available");
-  const decision = record.decision ? String(record.decision) : null;
+  const embeddedOverride = asRecord(record.hr_override);
+  const activeOverride = hrOverride ?? (embeddedOverride
+    ? {
+        overridden_score:
+          typeof embeddedOverride.overridden_score === "number"
+            ? embeddedOverride.overridden_score
+            : null,
+        overridden_outcome: String(embeddedOverride.overridden_outcome ?? "hr_approved"),
+        reason: String(embeddedOverride.reason ?? ""),
+        overridden_by: String(embeddedOverride.overridden_by ?? "HR Manager"),
+        overridden_at: String(embeddedOverride.overridden_at ?? ""),
+      }
+    : null);
+
+  const isHrCompleted = Boolean(activeOverride) || String(screeningStatus ?? record.status ?? "").toLowerCase() === "completed";
+  const status = isHrCompleted
+    ? "completed"
+    : String(record.status ?? "Evaluation available");
+  const decision = activeOverride?.overridden_outcome
+    ? String(activeOverride.overridden_outcome)
+    : record.decision
+      ? String(record.decision)
+      : null;
   const answered = record.answered_count;
   const total = record.question_count;
 
@@ -209,38 +238,66 @@ function ScreeningEvaluation({ value }: { value: unknown }) {
     "review_items",
     "items",
     "evaluation_items",
+    "original_evaluation",
+    "hr_override",
+    "human_review_required",
+    "decision_notice",
+    "score",
+    "rubric_score",
+    "missing_required_question_ids",
   ]);
 
   const additionalDetails = Object.fromEntries(
-    Object.entries(record).filter(([key]) => !knownKeys.has(key))
+    Object.entries(record).filter(([key, val]) => !knownKeys.has(key) && val !== null && val !== undefined && val !== "" && (!Array.isArray(val) || val.length > 0))
   );
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+      <div
+        className={`rounded-xl border p-4 ${
+          isHrCompleted
+            ? "border-emerald-200 bg-emerald-50"
+            : "border-amber-200 bg-amber-50"
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">
+            <p
+              className={`text-xs font-semibold uppercase tracking-wide ${
+                isHrCompleted ? "text-emerald-700" : "text-amber-700"
+              }`}
+            >
               Assessment status
             </p>
-            <p className="mt-1 text-lg font-bold text-amber-950">
+            <p
+              className={`mt-1 text-lg font-bold ${
+                isHrCompleted ? "text-emerald-950" : "text-amber-950"
+              }`}
+            >
               {displayLabel(status)}
             </p>
           </div>
-          <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
-            HR review required
+          <span
+            className={`rounded-full px-3 py-1 text-xs font-semibold ${
+              isHrCompleted
+                ? "bg-emerald-100 text-emerald-800"
+                : "bg-amber-100 text-amber-800"
+            }`}
+          >
+            {isHrCompleted ? "HR reviewed" : "HR review required"}
           </span>
         </div>
 
         {(answered !== undefined || total !== undefined) && (
-          <p className="mt-3 text-sm text-amber-900">
+          <p className={`mt-3 text-sm ${isHrCompleted ? "text-emerald-900" : "text-amber-900"}`}>
             Questions answered: {String(answered ?? "—")} / {String(total ?? "—")}
           </p>
         )}
 
         {decision && (
-          <p className="mt-2 text-sm text-amber-900">
+          <p className={`mt-2 text-sm ${isHrCompleted ? "text-emerald-900" : "text-amber-900"}`}>
             Assessment outcome: {displayLabel(decision)}
+            {activeOverride?.overridden_score != null ? ` (${activeOverride.overridden_score}%)` : ""}
           </p>
         )}
       </div>
@@ -600,16 +657,29 @@ export default function HrScreeningManager({
   const [evaluation, setEvaluation] = useState<unknown>(
     screening?.evaluation ?? null
   );
+  const initialOverrideFromEval = (() => {
+    const evalRec = asRecord(screening?.evaluation);
+    const ov = asRecord(evalRec?.hr_override);
+    if (!ov) return null;
+    return {
+      overridden_score: typeof ov.overridden_score === "number" ? ov.overridden_score : null,
+      overridden_outcome: String(ov.overridden_outcome ?? "hr_approved"),
+      reason: String(ov.reason ?? ""),
+      overridden_by: String(ov.overridden_by ?? "HR Manager"),
+      overridden_at: String(ov.overridden_at ?? ""),
+    } satisfies ScreeningOverride;
+  })();
+
   const [hrOverride, setHrOverride] = useState<ScreeningOverride | null>(
-    screening?.hr_override ?? null
+    screening?.hr_override ?? initialOverrideFromEval
   );
   const [overrideScore, setOverrideScore] = useState(
-    screening?.hr_override?.overridden_score != null
-      ? String(screening.hr_override.overridden_score)
+    (screening?.hr_override ?? initialOverrideFromEval)?.overridden_score != null
+      ? String((screening?.hr_override ?? initialOverrideFromEval)?.overridden_score)
       : ""
   );
   const [overrideOutcome, setOverrideOutcome] = useState(
-    screening?.hr_override?.overridden_outcome ?? "hr_approved"
+    (screening?.hr_override ?? initialOverrideFromEval)?.overridden_outcome ?? "hr_approved"
   );
   const [overrideReason, setOverrideReason] = useState("");
   const [rankings, setRankings] = useState<unknown>(null);
@@ -639,6 +709,9 @@ export default function HrScreeningManager({
         router.refresh();
       } else if (action === "override_screening") {
         setHrOverride(result.hr_override ?? null);
+        if (result.evaluation) {
+          setEvaluation(result.evaluation);
+        }
         setOverrideReason("");
         setMessage("HR screening evaluation override saved in audit log.");
         router.refresh();
@@ -999,7 +1072,13 @@ export default function HrScreeningManager({
       {Boolean(evaluation || screening?.evaluation) && (
         <div className="rounded-lg border border-slate-200 bg-white p-4">
           <h4 className="font-semibold text-slate-900">Screening evaluation</h4>
-          <div className="mt-4"><ScreeningEvaluation value={evaluation ?? screening?.evaluation} /></div>
+          <div className="mt-4">
+            <ScreeningEvaluation
+              value={evaluation ?? screening?.evaluation}
+              hrOverride={hrOverride}
+              screeningStatus={screening?.status}
+            />
+          </div>
           <p className="mt-2 text-xs text-amber-700">
             Advisory assessment only. HR must review the candidate&apos;s answers and make the hiring decision.
           </p>
