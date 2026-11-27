@@ -73,21 +73,19 @@ class GeminiProvider(AIProvider):
         from google import genai
         from google.genai import types
 
-        if not settings.gemini_api_key:
+        api_key = settings.effective_gemini_api_key
+        if not api_key:
             raise ValueError("GEMINI_API_KEY is not configured")
 
         try:
             self._client = genai.Client(
-                api_key=settings.gemini_api_key,
+                api_key=api_key,
                 http_options=types.HttpOptions(timeout=12000),
             )
         except Exception:
-            self._client = genai.Client(api_key=settings.gemini_api_key)
+            self._client = genai.Client(api_key=api_key)
 
-        configured_model = (settings.gemini_model or "").strip()
-        if not configured_model or configured_model == "gemini-3.8-flash":
-            configured_model = "gemini-2.5-flash"
-        self._model_id = configured_model
+        self._model_id = settings.effective_gemini_model
 
     @property
     def provider_name(self) -> str:
@@ -127,7 +125,70 @@ class GeminiProvider(AIProvider):
         if not raw:
             raise ValueError("Gemini returned an empty response")
 
-        return _parse_json_response(raw)
+        return _parse_json_response(raw) if response_format == "json" else {"text": raw}
+
+
+# ---------------------------------------------------------------------------
+# OpenAI provider
+# ---------------------------------------------------------------------------
+
+class OpenAIProvider(AIProvider):
+    """Uses OpenAI Chat Completions REST API via httpx."""
+
+    def __init__(self) -> None:
+        api_key = settings.effective_openai_api_key
+        if not api_key:
+            raise ValueError("OPENAI_API_KEY is not configured")
+        self._api_key = api_key
+        self._model_id = (settings.openai_model or "gpt-4o-mini").strip() or "gpt-4o-mini"
+
+    @property
+    def provider_name(self) -> str:
+        return "openai"
+
+    @property
+    def model_name(self) -> str:
+        return self._model_id
+
+    def complete(
+        self,
+        prompt: str,
+        system: str = "",
+        response_format: str = "json",
+    ) -> dict[str, Any]:
+        import httpx
+
+        messages: list[dict[str, str]] = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        user_prompt = prompt
+        if response_format == "json":
+            user_prompt += "\n\nRespond ONLY with valid JSON. No markdown fences, no explanatory text."
+        messages.append({"role": "user", "content": user_prompt})
+
+        payload: dict[str, Any] = {"model": self._model_id, "messages": messages}
+        lower_model = self._model_id.lower()
+        if lower_model.startswith(("o1", "o3", "o4", "gpt-5")):
+            payload["max_completion_tokens"] = settings.ai_max_tokens
+        else:
+            payload["max_tokens"] = settings.ai_max_tokens
+            payload["temperature"] = settings.ai_temperature
+
+        response = httpx.post(
+            "https://api.openai.com/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {self._api_key}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=35.0,
+        )
+        response.raise_for_status()
+        data = response.json()
+        raw = (data["choices"][0]["message"]["content"] or "").strip()
+        if not raw:
+            raise ValueError("OpenAI returned an empty response")
+        return _parse_json_response(raw) if response_format == "json" else {"text": raw}
 
 
 # ---------------------------------------------------------------------------
@@ -169,37 +230,29 @@ def get_ai_provider() -> AIProvider:
     """
     Return the best available provider based on AI_PROVIDER setting and
     configured API keys.
-
-    Priority (when AI_PROVIDER=auto):
-    1. Gemini (if GEMINI_API_KEY is set)
-    2. OpenAI (if OPENAI_API_KEY is set)
-    3. DeterministicProvider (no keys configured)
-
-    When AI_PROVIDER is set explicitly (gemini / openai / deterministic),
-    that provider is always used (falling back to Deterministic if the
-    required key is missing).
     """
-    setting = (settings.ai_provider or "auto").lower()
+    setting = (settings.ai_provider or "auto").strip().lower()
 
     if setting == "deterministic":
         logger.info("AI_PROVIDER=deterministic — using DeterministicProvider.")
         return DeterministicProvider()
 
-    if setting in {"gemini", "auto"} and settings.gemini_api_key:
-        try:
-            provider = GeminiProvider()
-            logger.info("AI provider selected: Gemini (%s)", provider.model_name)
-            return provider
-        except Exception as exc:
-            logger.warning("GeminiProvider init failed (%s); trying OpenAI.", exc)
-
-    if setting in {"openai", "auto"} and settings.openai_api_key:
-        try:
-            provider = OpenAIProvider()
-            logger.info("AI provider selected: OpenAI (%s)", provider.model_name)
-            return provider
-        except Exception as exc:
-            logger.warning("OpenAIProvider init failed (%s); falling back to Deterministic.", exc)
+    order = ["openai", "gemini"] if setting == "openai" else ["gemini", "openai"]
+    for name in order:
+        if name == "gemini" and settings.effective_gemini_api_key:
+            try:
+                provider = GeminiProvider()
+                logger.info("AI provider selected: Gemini (%s)", provider.model_name)
+                return provider
+            except Exception as exc:
+                logger.warning("GeminiProvider init failed (%s); trying next provider.", exc)
+        if name == "openai" and settings.effective_openai_api_key:
+            try:
+                provider = OpenAIProvider()
+                logger.info("AI provider selected: OpenAI (%s)", provider.model_name)
+                return provider
+            except Exception as exc:
+                logger.warning("OpenAIProvider init failed (%s); trying next provider.", exc)
 
     logger.info("No AI provider available (setting=%s). Using DeterministicProvider.", setting)
     return DeterministicProvider()

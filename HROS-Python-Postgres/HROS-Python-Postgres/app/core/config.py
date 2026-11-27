@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-4o-mini"
     # Google Gemini (primary LLM for chatbot)
     gemini_api_key: str | None = None
+    google_api_key: str | None = None
     gemini_model: str = "gemini-2.5-flash"
     # Chatbot behaviour
     chat_max_history_messages: int = 10
@@ -45,6 +46,47 @@ class Settings(BaseSettings):
     ranking_match_weight: float = 0.6
     ranking_screening_weight: float = 0.4
     max_candidates_per_ranking: int = 100
+
+    @staticmethod
+    def _clean_secret(value: str | None) -> str | None:
+        if not value:
+            return None
+        cleaned = value.strip().strip('"').strip("'").strip()
+        lower = cleaned.lower()
+        if (
+            not cleaned
+            or lower.startswith("your-")
+            or lower.startswith("your_")
+            or lower == "changeme"
+            or "replace-with" in lower
+            or "placeholder" in lower
+        ):
+            return None
+        return cleaned
+
+    @property
+    def effective_gemini_api_key(self) -> str | None:
+        return self._clean_secret(self.gemini_api_key) or self._clean_secret(self.google_api_key)
+
+    @property
+    def effective_openai_api_key(self) -> str | None:
+        return self._clean_secret(self.openai_api_key)
+
+    @property
+    def effective_gemini_model(self) -> str:
+        deprecated = {
+            "gemini-1.5-flash",
+            "gemini-1.5-pro",
+            "gemini-pro",
+            "gemini-2.0-flash",
+            "gemini-2.0-pro",
+            "gemini-2.0-flash-thinking",
+            "gemini-3.8-flash",
+        }
+        model = (self.gemini_model or "").strip()
+        if not model or model.lower() in deprecated:
+            return "gemini-2.5-flash"
+        return model
 
 @lru_cache
 def get_settings() -> Settings:

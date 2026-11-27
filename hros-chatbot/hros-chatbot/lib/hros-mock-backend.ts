@@ -10,6 +10,7 @@ import {
   verifyPassword,
   type PgStoreSnapshot,
 } from "../../../src/db/store.ts";
+import { generateLlmChatReply } from "./ai-chat-llm";
 
 export type MockRole = "candidate" | "hr_manager" | "recruiter" | "admin";
 
@@ -958,59 +959,217 @@ function hasInterviewOverlap(
   });
 }
 
+function buildDatabaseContextForLlm(store: MockStore, user: MockUser): string {
+  const parts: string[] = [];
+  if (isHrRole(user.role)) {
+    const apps = store.applications;
+    const publishedCount = store.jobs.filter((j) => j.status === "published").length;
+    const draftCount = store.jobs.filter((j) => j.status === "draft").length;
+    const closedCount = store.jobs.filter((j) => j.status === "closed").length;
+    const statusCounts = {
+      submitted: apps.filter((a) => a.status === "submitted").length,
+      under_review: apps.filter((a) => a.status === "under_review").length,
+      shortlisted: apps.filter((a) => a.status === "shortlisted").length,
+      interview_scheduled: apps.filter((a) => a.status === "interview_scheduled").length,
+      selected: apps.filter((a) => a.status === "selected").length,
+      rejected: apps.filter((a) => a.status === "rejected").length,
+    };
+    parts.push(
+      `HOSPITAL RECRUITMENT METRICS:\n` +
+        `- Vacancies: ${store.jobs.length} total (${publishedCount} published, ${draftCount} draft, ${closedCount} closed)\n` +
+        `- Total Applications: ${apps.length}\n` +
+        `- Status Breakdown: submitted=${statusCounts.submitted}, under_review=${statusCounts.under_review}, shortlisted=${statusCounts.shortlisted}, interview_scheduled=${statusCounts.interview_scheduled}, selected=${statusCounts.selected}, rejected=${statusCounts.rejected}\n` +
+        `- Scheduled Interviews: ${store.interviews.filter((iv) => iv.interview_status === "scheduled").length}`,
+    );
+    if (store.jobs.length > 0) {
+      parts.push(
+        "VACANCIES:\n" +
+          store.jobs
+            .slice(0, 30)
+            .map((j) => {
+              const count = apps.filter((a) => a.job_id === j.id).length;
+              return `- ${j.title} | Dept: ${j.department || "General"} | Status: ${j.status} | Applicants: ${count} | Qualifications: ${j.qualifications || "Not specified"} | Experience: ${j.experience_required || "Not specified"}`;
+            })
+            .join("\n"),
+      );
+    }
+    if (apps.length > 0) {
+      parts.push(
+        "APPLICANTS:\n" +
+          apps
+            .slice(0, 40)
+            .map((a) => {
+              const cand = store.users.find((u) => u.id === a.candidate_id);
+              const job = store.jobs.find((j) => j.id === a.job_id);
+              const scoreTxt = a.match_score != null ? ` | Match Score: ${a.match_score}%` : "";
+              return `- ${cand?.fullName ?? "Candidate"} (${cand?.email ?? "No email"}) | Vacancy: ${job?.title ?? "Vacancy"} | Status: ${a.status}${scoreTxt} | Applied: ${a.applied_at}`;
+            })
+            .join("\n"),
+      );
+    }
+    if (store.interviews.length > 0) {
+      parts.push(
+        "INTERVIEWS:\n" +
+          store.interviews
+            .slice(0, 20)
+            .map((iv) => {
+              const app = apps.find((a) => a.id === iv.application_id);
+              const cand = store.users.find((u) => u.id === app?.candidate_id);
+              const job = store.jobs.find((j) => j.id === app?.job_id);
+              return `- ${cand?.fullName ?? "Candidate"} for ${job?.title ?? "Vacancy"} | Round: ${iv.interview_round} | Scheduled: ${iv.scheduled_at} | Mode: ${iv.interview_mode} | Status: ${iv.interview_status}`;
+            })
+            .join("\n"),
+      );
+    }
+  } else {
+    const published = store.jobs.filter((j) => j.status === "published");
+    if (published.length > 0) {
+      parts.push(
+        "PUBLISHED VACANCIES:\n" +
+          published
+            .slice(0, 25)
+            .map(
+              (j) =>
+                `- ${j.title} | Dept: ${j.department || "General"} | Qualifications: ${j.qualifications || "Not specified"} | Experience: ${j.experience_required || "Not specified"} | Type: ${j.employment_type || "Full-time"}`,
+            )
+            .join("\n"),
+      );
+    }
+    const myApps = store.applications.filter((a) => a.candidate_id === user.id);
+    if (myApps.length > 0) {
+      parts.push(
+        "YOUR APPLICATIONS:\n" +
+          myApps
+            .map((a) => {
+              const job = store.jobs.find((j) => j.id === a.job_id);
+              return `- ${job?.title ?? "Vacancy"} (${job?.department || "Hospital"}) | Status: ${a.status} | Applied: ${a.applied_at}`;
+            })
+            .join("\n"),
+      );
+    }
+    const myAppIds = new Set(myApps.map((a) => a.id));
+    const myInterviews = store.interviews.filter((iv) => myAppIds.has(iv.application_id));
+    if (myInterviews.length > 0) {
+      parts.push(
+        "YOUR INTERVIEWS:\n" +
+          myInterviews
+            .map((iv) => {
+              const app = myApps.find((a) => a.id === iv.application_id);
+              const job = store.jobs.find((j) => j.id === app?.job_id);
+              return `- ${job?.title ?? "Vacancy"} | Round: ${iv.interview_round} | Scheduled: ${iv.scheduled_at} | Mode: ${iv.interview_mode} | Status: ${iv.interview_status}`;
+            })
+            .join("\n"),
+      );
+    }
+  }
+  return parts.length > 0 ? parts.join("\n\n") : "(No HROS records found for this user yet.)";
+}
+
 function buildChatReply(store: MockStore, user: MockUser, message: string): { reply: string; intent: string; suggestions: string[] } {
   const lower = message.toLowerCase();
   const publishedJobs = store.jobs.filter((j) => j.status === "published");
 
   if (isHrRole(user.role)) {
     const apps = store.applications;
-    if (lower.includes("stat") || lower.includes("overview") || lower.includes("summar")) {
-      const shortlisted = apps.filter((a) => a.status === "shortlisted").length;
+    if (
+      lower.includes("stat") ||
+      lower.includes("overview") ||
+      lower.includes("summar") ||
+      lower.includes("trend") ||
+      lower.includes("pipeline") ||
+      lower.includes("insight")
+    ) {
+      const submitted = apps.filter((a) => a.status === "submitted").length;
       const underReview = apps.filter((a) => a.status === "under_review").length;
+      const shortlisted = apps.filter((a) => a.status === "shortlisted").length;
       const scheduled = apps.filter((a) => a.status === "interview_scheduled").length;
+      const selected = apps.filter((a) => a.status === "selected").length;
+      const rejected = apps.filter((a) => a.status === "rejected").length;
       return {
-        intent: "hr_summary",
-        reply: `**Hospital Recruitment Overview**\n\n- **Published Vacancies:** ${publishedJobs.length}\n- **Total Applications:** ${apps.length}\n- **Under Review:** ${underReview}\n- **Shortlisted:** ${shortlisted}\n- **Scheduled Interviews:** ${scheduled}\n\nYou can review individual applicant rankings under **Job Vacancies → View Applicants** or **Applications & Ranking**.`,
-        suggestions: ["List all applicants", "List shortlisted applicants"],
+        intent: "hr_analytics",
+        reply: `**Hospital Recruitment Overview & Status Summary**\n\n- **Vacancies:** ${store.jobs.length} total (${publishedJobs.length} published)\n- **Total Applications:** ${apps.length}\n- **Submitted:** ${submitted}\n- **Under Review:** ${underReview}\n- **Shortlisted:** ${shortlisted}\n- **Interview Scheduled:** ${scheduled}\n- **Selected:** ${selected}\n- **Rejected:** ${rejected}\n\nYou can review individual applicant rankings under **Job Vacancies → View Applicants** or **Applications & Ranking**.`,
+        suggestions: ["List all applicants", "List shortlisted applicants", "List applicants under review"],
       };
     }
 
-    if (lower.includes("shortlisted")) {
-      const list = apps
-        .filter((a) => a.status === "shortlisted")
-        .map((a) => {
-          const cand = store.users.find((u) => u.id === a.candidate_id);
-          const job = store.jobs.find((j) => j.id === a.job_id);
-          return `- **${cand?.fullName ?? "Candidate"}** — ${job?.title ?? "Vacancy"} (Match Score: ${a.match_score ?? "N/A"})`;
-        });
+    if (lower.includes("interview")) {
+      const list = store.interviews.map((iv) => {
+        const app = apps.find((a) => a.id === iv.application_id);
+        const cand = store.users.find((u) => u.id === app?.candidate_id);
+        const job = store.jobs.find((j) => j.id === app?.job_id);
+        return `- **${cand?.fullName ?? "Candidate"}** — **${job?.title ?? "Vacancy"}** · ${new Date(iv.scheduled_at).toLocaleString()} (${iv.interview_mode}, ${iv.interview_status})`;
+      });
       return {
-        intent: "hr_applicants",
+        intent: "interview_info",
         reply: list.length
-          ? `**Shortlisted Applicants (${list.length})**\n\n${list.join("\n")}`
-          : "There are currently no shortlisted applicants.",
+          ? `**Hospital Interview Schedule (${list.length})**\n\n${list.join("\n")}`
+          : "There are currently no interviews scheduled for your hospital.",
         suggestions: ["Show recruitment statistics for my hospital", "List all applicants"],
       };
     }
 
-    if (lower.includes("applicant") || lower.includes("candidate")) {
+    const statusFilter =
+      lower.includes("shortlist")
+        ? { key: "shortlisted", label: "Shortlisted" }
+        : lower.includes("under review") || lower.includes("pending review")
+          ? { key: "under_review", label: "Under Review" }
+          : lower.includes("selected") || lower.includes("hired")
+            ? { key: "selected", label: "Selected" }
+            : lower.includes("rejected")
+              ? { key: "rejected", label: "Rejected" }
+              : null;
+
+    if (statusFilter) {
+      const list = apps
+        .filter((a) => a.status === statusFilter.key)
+        .map((a) => {
+          const cand = store.users.find((u) => u.id === a.candidate_id);
+          const job = store.jobs.find((j) => j.id === a.job_id);
+          return `- **${cand?.fullName ?? "Candidate"}** — **${job?.title ?? "Vacancy"}** (Match Score: ${a.match_score != null ? `${a.match_score}%` : "N/A"})`;
+        });
+      return {
+        intent: "hr_applicants",
+        reply: list.length
+          ? `**${statusFilter.label} Applicants (${list.length})**\n\n${list.join("\n")}`
+          : `There are currently no ${statusFilter.label.toLowerCase()} applicants.`,
+        suggestions: ["Show recruitment statistics for my hospital", "List all applicants"],
+      };
+    }
+
+    if (lower.includes("applicant") || lower.includes("candidate") || lower.includes("application")) {
       const list = apps.map((a) => {
         const cand = store.users.find((u) => u.id === a.candidate_id);
         const job = store.jobs.find((j) => j.id === a.job_id);
-        return `- **${cand?.fullName ?? "Candidate"}** — ${job?.title ?? "Vacancy"} · Status: **${a.status.replace(/_/g, " ")}**`;
+        const scoreTxt = a.match_score != null ? ` · Match: **${a.match_score}%**` : "";
+        return `- **${cand?.fullName ?? "Candidate"}** — **${job?.title ?? "Vacancy"}** · Status: **${a.status.replace(/_/g, " ")}**${scoreTxt}`;
       });
       return {
         intent: "hr_applicants",
         reply: list.length
-          ? `**Current Hospital Applicants (${list.length})**\n\n${list.join("\n")}`
+          ? `**All Hospital Applicants (${list.length})**\n\n${list.join("\n")}`
           : "No applications have been submitted yet.",
-        suggestions: ["Show recruitment statistics for my hospital", "List shortlisted applicants"],
+        suggestions: ["Show recruitment statistics for my hospital", "List shortlisted applicants", "List applicants under review"],
+      };
+    }
+
+    if (lower.includes("vacanc") || lower.includes("job") || lower.includes("opening")) {
+      const list = store.jobs.map((j, i) => {
+        const count = apps.filter((a) => a.job_id === j.id).length;
+        return `${i + 1}. **${j.title}** (${j.status} · ${count} applicant${count === 1 ? "" : "s"}) — ${j.department ?? "Hospital"}`;
+      });
+      return {
+        intent: "job_search",
+        reply: list.length
+          ? `**Hospital Vacancies (${list.length})**\n\n${list.join("\n")}`
+          : "No vacancies have been created yet.",
+        suggestions: ["Show recruitment statistics for my hospital", "List all applicants"],
       };
     }
 
     return {
       intent: "hr_general",
-      reply: `I can help you inspect your hospital's **${publishedJobs.length} published vacancies** and **${apps.length} applications**. Try asking for recruitment statistics, shortlisted applicants, or candidate overview.`,
-      suggestions: ["Show recruitment statistics for my hospital", "List all applicants"],
+      reply: `I can help you inspect your hospital's **${publishedJobs.length} published vacancies** and **${apps.length} applications**. Try asking to list all applicants, shortlisted candidates, applicants under review, interview schedules, or recruitment statistics.`,
+      suggestions: ["Show recruitment statistics for my hospital", "List all applicants", "List shortlisted applicants", "List applicants under review"],
     };
   }
 
@@ -3507,29 +3666,44 @@ async function dispatchMockApiRequest(
     const conv = store.conversations.find((c) => c.id === convRegenMatch[1] && c.user_id === user.id);
     if (!conv) return json({ detail: "Conversation not found." }, 404);
     const lastUser = [...conv.messages].reverse().find((m) => m.role === "user");
-    const generated = buildChatReply(store, user, lastUser?.content ?? "Help me");
+    const promptMessage = lastUser?.content ?? "Help me";
+    const fallback = buildChatReply(store, user, promptMessage);
+    const priorHistory = conv.messages
+      .filter((m) => m.id !== lastUser?.id)
+      .slice(-10)
+      .map((m) => ({ role: m.role, content: m.content }));
+    const llmResult = await generateLlmChatReply({
+      role: user.role,
+      databaseContext: buildDatabaseContextForLlm(store, user),
+      history: priorHistory,
+      message: promptMessage,
+    });
+    const finalReply = llmResult?.reply ?? fallback.reply;
+    const finalProvider = llmResult?.provider ?? "deterministic";
+    const finalLatency = llmResult?.latencyMs ?? 42;
+
     const nowIso = new Date().toISOString();
     const msgId = crypto.randomUUID();
     if (conv.messages[conv.messages.length - 1]?.role === "assistant") {
       conv.messages[conv.messages.length - 1] = {
         id: msgId,
         role: "assistant",
-        content: generated.reply,
+        content: finalReply,
         created_at: nowIso,
       };
     } else {
-      conv.messages.push({ id: msgId, role: "assistant", content: generated.reply, created_at: nowIso });
+      conv.messages.push({ id: msgId, role: "assistant", content: finalReply, created_at: nowIso });
     }
     conv.updated_at = nowIso;
     conv.last_message_at = nowIso;
     return json({
       conversation_id: conv.id,
       message_id: msgId,
-      reply: generated.reply,
-      intent: generated.intent,
-      suggestions: generated.suggestions,
-      provider: "hros-assistant",
-      latency_ms: 42,
+      reply: finalReply,
+      intent: fallback.intent,
+      suggestions: fallback.suggestions,
+      provider: finalProvider,
+      latency_ms: finalLatency,
     });
   }
 
@@ -3591,6 +3765,10 @@ async function dispatchMockApiRequest(
       store.conversations.unshift(conv);
     }
 
+    const priorHistory = conv.messages
+      .slice(-10)
+      .map((m) => ({ role: m.role, content: m.content }));
+
     conv.messages.push({
       id: crypto.randomUUID(),
       role: "user",
@@ -3598,12 +3776,22 @@ async function dispatchMockApiRequest(
       created_at: nowIso,
     });
 
-    const generated = buildChatReply(store, user, message);
+    const fallback = buildChatReply(store, user, message);
+    const llmResult = await generateLlmChatReply({
+      role: user.role,
+      databaseContext: buildDatabaseContextForLlm(store, user),
+      history: priorHistory,
+      message,
+    });
+    const finalReply = llmResult?.reply ?? fallback.reply;
+    const finalProvider = llmResult?.provider ?? "deterministic";
+    const finalLatency = llmResult?.latencyMs ?? 48;
+
     const assistantMsgId = crypto.randomUUID();
     conv.messages.push({
       id: assistantMsgId,
       role: "assistant",
-      content: generated.reply,
+      content: finalReply,
       created_at: nowIso,
     });
     conv.updated_at = nowIso;
@@ -3612,11 +3800,11 @@ async function dispatchMockApiRequest(
     return json({
       conversation_id: conv.id,
       message_id: assistantMsgId,
-      reply: generated.reply,
-      intent: generated.intent,
-      suggestions: generated.suggestions,
-      provider: "hros-assistant",
-      latency_ms: 48,
+      reply: finalReply,
+      intent: fallback.intent,
+      suggestions: fallback.suggestions,
+      provider: finalProvider,
+      latency_ms: finalLatency,
     });
   }
 
