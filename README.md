@@ -172,11 +172,3 @@ python -m app.workers.runner
   cd HROS-Python-Postgres/HROS-Python-Postgres
   pytest
   ```
-
----
-
-## Additional Documentation
-
-- **Full Project Overview & 8-Step Walkthrough (Word Document):** `HROS_Project_Overview_and_Walkthrough.docx`
-- **Frontend Workspace Guide:** `hros-chatbot/hros-chatbot/README.md`
-- **Python Backend & Migration Guide:** `HROS-Python-Postgres/HROS-Python-Postgres/README.md`
